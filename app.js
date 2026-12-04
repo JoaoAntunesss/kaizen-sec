@@ -3790,8 +3790,11 @@ function fatDesenhar() {
     } catch { $("fatStatus").textContent = "Não consegui copiar: selecione o texto e use Ctrl+C."; $("fatStatus").className = "status err"; }
   };
 }
-$("fatFile").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) fatLer(f); });
-["dragenter", "dragover"].forEach((ev) => $("fatDrop").addEventListener(ev, (e) => { e.preventDefault(); $("fatDrop").classList.add("over"); }));
-["dragleave", "drop"].forEach((ev) => $("fatDrop").addEventListener(ev, (e) => { e.preventDefault(); $("fatDrop").classList.remove("over"); }));
-$("fatDrop").addEventListener("drop", (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => /pdf$/i.test(x.type) || /\.pdf$/i.test(x.name)); if (f) fatLer(f); });
-$("btnFerramentas").addEventListener("click", () => fatOuvirMapa());
+// só liga a ferramenta se a página tiver a caixa (uma página antiga em cache não pode parar o resto da app)
+if ($("fatFile") && $("fatDrop")) {
+  $("fatFile").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) fatLer(f); });
+  ["dragenter", "dragover"].forEach((ev) => $("fatDrop").addEventListener(ev, (e) => { e.preventDefault(); $("fatDrop").classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => $("fatDrop").addEventListener(ev, (e) => { e.preventDefault(); $("fatDrop").classList.remove("over"); }));
+  $("fatDrop").addEventListener("drop", (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => /pdf$/i.test(x.type) || /\.pdf$/i.test(x.name)); if (f) fatLer(f); });
+  $("btnFerramentas")?.addEventListener("click", () => fatOuvirMapa());
+}

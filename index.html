@@ -601,6 +601,14 @@
   <section id="vFerramentas" class="view" hidden>
     <div class="panel">
       <div class="panel-head"><h2>Ferramentas</h2><span class="sub">Utilidades para o dia a dia da Secretaria</span></div>
+      <details class="leg-sec" id="fatBox" open>
+        <summary>Fatura → texto do eDoc</summary>
+        <p class="muted small">Arraste o PDF da fatura. A ferramenta lê o número, a data e o valor, encontra o contrato no mapa de Fornecimentos e escreve o texto da etapa «Validar Documento Financeiro». A fatura é lida aqui no computador: não é enviada para lado nenhum.</p>
+        <label class="fat-drop" id="fatDrop"><input type="file" id="fatFile" accept="application/pdf,.pdf" hidden><strong>Arraste aqui a fatura</strong><span class="muted small">ou clique para escolher o PDF</span></label>
+        <p class="status" id="fatStatus" aria-live="polite"></p>
+        <div id="fatRes" class="fat-res"></div>
+      </details>
+
       <details class="leg-sec" id="radioBox">
         <summary>Rádio Secretaria</summary>
         <p class="muted small radio-nota">Ouça rádio enquanto trabalha. Depois de escolher uma rádio, aparece um pequeno leitor no fundo do ecrã, em todas as secções, para pausar, mudar de rádio e ajustar o volume.</p>

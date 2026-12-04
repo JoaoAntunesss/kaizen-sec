@@ -3,7 +3,8 @@ import { MODELOS_OFICIO, modelosRelevantes } from "./modelos-oficio.js";
 import { CONTACTOS_BASE } from "./contactos-base.js";
 import { MANUAL_BASE, AREAS_MANUAL, procedimentosRelevantes } from "./manual-base.js";
 import { lerValor, valorCompleto, fmtEuros, eurosPorExtenso } from "./extenso.js";
-import { lerMapa, tipoMapa, indicadores, ESTADOS, ANO_INICIO, procurar } from "./mapas-dados.js";
+import { lerMapa, tipoMapa, indicadores, ESTADOS, ANO_INICIO, procurar, proximaFatura } from "./mapas-dados.js";
+import { lerFatura, candidatos, textoEdoc, avisos as avisosFatura, folhaPropria, linkCelula, nomeProprio } from "./faturas.js";
 const COL_EQUIPA = "kaizen_equipa";
 const COL_URGENTES = "kaizen_urgentes";
 const COL_MAPAS = "kaizen_mapas";
@@ -1928,7 +1929,8 @@ async function folhasXlsx(buf) {
   const out = [];
   for (const f of folhas) {
     const xml = await txt("xl/" + f.alvo.replace(/^\/?xl\//, "").replace(/^\//, ""));
-    const rows = [...xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)].map((r) => {
+    const rows = [...xml.matchAll(/<row([^>]*)>([\s\S]*?)<\/row>/g)].map((r0) => {
+      const r = [r0[0], r0[2]], nLinha = +((r0[1].match(/\br="(\d+)"/) || [])[1] || 0);
       const lin = []; let g = false;
       for (const c of r[1].matchAll(/<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const ref = (c[1].match(/r="([A-Z]+\d+)"/) || [])[1], t = (c[1].match(/t="(\w+)"/) || [])[1], s = +((c[1].match(/ s="(\d+)"/) || [])[1] || 0), corpo = c[2] || "";
@@ -1937,7 +1939,7 @@ async function folhasXlsx(buf) {
         lin[ref ? colLetra(ref) : lin.length] = val.replace(/ /g, " ").trim();
         if (val && s && verde(s)) g = true;
       }
-      const a = Array.from(lin, (x) => x || ""); a.verde = g; return a;
+      const a = Array.from(lin, (x) => x || ""); a.verde = g; a.n = nLinha; return a;
     });
     out.push({ nome: f.nome, rows });
   }
@@ -2807,7 +2809,8 @@ $("mpFicheiro").addEventListener("change", async (e) => {
     if (t !== mp.tipo) { st.textContent = t ? `Este ficheiro parece ser o mapa de ${NOME_PAINEL[t]}, não o de ${NOME_PAINEL[mp.tipo]}.` : "Não reconheci as colunas deste Excel. Confirme que é uma cópia do mapa."; st.className = "status err"; return; }
     const r = lerMapa(folhas, t);
     if (!r.linhas.length) { st.textContent = `Não encontrei folhas de ${ANO_INICIO} em diante com linhas preenchidas.`; st.className = "status err"; return; }
-    const reg = { linhas: r.linhas, folhas: r.folhas, ficheiro: f.name.slice(0, 120), carregadoPor: euNome() || quem(), carregadoEm: new Date().toISOString() };
+    const prox = {}; folhas.forEach((x) => { const c = proximaFatura(x); if (c) prox[x.nome.replace(/[.#$/\[\]]/g, "_")] = c; });
+    const reg = { linhas: r.linhas, folhas: r.folhas, todas: folhas.map((x) => x.nome), prox, ficheiro: f.name.slice(0, 120), carregadoPor: euNome() || quem(), carregadoEm: new Date().toISOString() };
     if (!fb) throw new Error("fb");
     await fb.D.set(fb.D.ref(fb.db, `${COL_MAPAS_DADOS}/${t}`), reg);
     mp.dados[t] = reg; mp.ano = "";
@@ -3656,3 +3659,139 @@ function natalVisto() { const k = chaveFundo(); if (k && fb) fb.D.set(fb.D.ref(f
 $("natalSim").addEventListener("click", () => { try { localStorage.setItem(NEVE_KEY, "1"); } catch {} natalVisto(); $("dlgNatal").close(); neveAplicar(); });
 $("natalNao").addEventListener("click", () => { natalVisto(); $("dlgNatal").close(); });
 $("dlgNatal").addEventListener("cancel", () => natalVisto());
+
+
+/* ---------------- Ferramentas: fatura → texto do eDoc ---------------- */
+// Os dados do contrato vêm do mapa de Fornecimentos carregado no Painel. A fatura é lida no browser (pdf.js);
+// se o PDF não tiver texto legível (letras desenhadas ou digitalização), usa OCR (Tesseract) também no browser.
+const fat = { dados: null, f: null, cands: [], i: 0 };
+function fatOuvirMapa() {
+  if (fat.ouvido || !fb) return; fat.ouvido = true;
+  fb.D.onValue(fb.D.ref(fb.db, `${COL_MAPAS_DADOS}/fornecimentos`), (snap) => { fat.dados = snap.val(); if (fat.f) fatDesenhar(); }, () => {});
+}
+let tesseract = null;
+async function carregarTesseract() {
+  if (tesseract) return tesseract;
+  // tudo vem do próprio site (vendor/tesseract): não depende de CDN nem envia a fatura para fora
+  const base = new URL("vendor/tesseract/", location.href).href;
+  await new Promise((ok, ko) => { const sc = document.createElement("script"); sc.src = base + "tesseract.min.js"; sc.onload = ok; sc.onerror = ko; document.head.appendChild(sc); });
+  tesseract = await window.Tesseract.createWorker("por", 1, { workerPath: base + "worker.min.js", corePath: base, langPath: base, gzip: true });
+  return tesseract;
+}
+const textoLegivel = (t) => (t.match(/[a-zà-ú]{3,}/gi) || []).length >= 25 && /\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{4}-\d{2}-\d{2}/.test(t);
+// PDFium (o motor de PDF do Chrome) desenha faturas que o pdf.js não consegue (letras «Type3» de alguns programas de faturação)
+let pdfium = null;
+async function carregarPdfium() {
+  if (pdfium) return pdfium;
+  const base = new URL("vendor/pdfium/", location.href).href;
+  const { init } = await import(base + "pdfium.mjs");
+  pdfium = await init({ wasmBinary: await (await fetch(base + "pdfium.wasm")).arrayBuffer() });
+  pdfium.PDFiumExt_Init();
+  return pdfium;
+}
+async function paginasComoImagem(bytes, max = 2) {
+  const P = await carregarPdfium(), m = P.pdfium;
+  const ptr = m.wasmExports.malloc(bytes.length); m.HEAPU8.set(bytes, ptr);
+  const doc = P.FPDF_LoadMemDocument(ptr, bytes.length, "");
+  if (!doc) { m.wasmExports.free(ptr); throw new Error("pdfium"); }
+  const out = [];
+  for (let i = 0; i < Math.min(P.FPDF_GetPageCount(doc), max); i++) {
+    const pg = P.FPDF_LoadPage(doc, i), k = 2.5;
+    const w = Math.round(P.FPDF_GetPageWidthF(pg) * k), h = Math.round(P.FPDF_GetPageHeightF(pg) * k);
+    const bmp = P.FPDFBitmap_Create(w, h, 1);
+    P.FPDFBitmap_FillRect(bmp, 0, 0, w, h, 0xffffffff);
+    P.FPDF_RenderPageBitmap(bmp, pg, 0, 0, w, h, 0, 16);
+    const buf = P.FPDFBitmap_GetBuffer(bmp), px = m.HEAPU8.slice(buf, buf + w * h * 4);
+    for (let j = 0; j < px.length; j += 4) { const b = px[j]; px[j] = px[j + 2]; px[j + 2] = b; } // BGRA → RGBA
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(px.buffer), w, h), 0, 0);
+    out.push(c);
+    P.FPDFBitmap_Destroy(bmp); P.FPDF_ClosePage(pg);
+  }
+  P.FPDF_CloseDocument(doc); m.wasmExports.free(ptr);
+  return out;
+}
+async function textoDaFatura(f) {
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  if (f.type.startsWith("image/")) { const w = await carregarTesseract(); return (await w.recognize(f)).data.text; }
+  const lib = await carregarPdfjs();
+  const pdf = await lib.getDocument({ data: bytes.slice() }).promise;
+  let t = "";
+  for (let p = 1; p <= Math.min(pdf.numPages, 3); p++) {
+    const tc = await (await pdf.getPage(p)).getTextContent();
+    let y = null; for (const it of tc.items) { const yy = Math.round(it.transform[5]); t += (y !== null && Math.abs(yy - y) > 3 ? "\n" : " ") + it.str; y = yy; }
+    t += "\n";
+  }
+  if (textoLegivel(t)) return t;
+  $("fatStatus").textContent = "O PDF não tem texto legível: a ler a imagem da fatura (uns segundos)…";
+  const [w, imgs] = await Promise.all([carregarTesseract(), paginasComoImagem(bytes)]);
+  let o = "";
+  for (const c of imgs) o += (await w.recognize(c)).data.text + "\n";
+  return o;
+}
+async function fatLer(f) {
+  const st = $("fatStatus"); st.className = "status"; st.textContent = `A ler «${f.name}»…`; $("fatRes").innerHTML = "";
+  fatOuvirMapa();
+  try {
+    const t = await textoDaFatura(f);
+    fat.f = lerFatura(t); fat.f.ficheiro = f.name; fat.i = 0;
+    st.textContent = "";
+    fatDesenhar();
+  } catch (e) { console.warn(e); st.textContent = "Não consegui ler esta fatura. Confirme que é um PDF."; st.className = "status err"; }
+}
+function fatDesenhar() {
+  const res = $("fatRes"), f = fat.f; if (!f) return;
+  const linhas = (fat.dados && fat.dados.linhas) || [];
+  fat.cands = candidatos(f, linhas);
+  const x = fat.cands[fat.i] || {};
+  const av = linhas.length ? (fat.cands.length ? avisosFatura(f, x) : ["Não encontrei este fornecedor no mapa de Fornecimentos. Escolha o contrato à mão ou confirme o nome."]) : ["O mapa de Fornecimentos ainda não foi carregado: abra Mapas › Fornecimentos › Painel › Carregar Excel."];
+  const info = av.filter((a) => /^Para informação/.test(a)), alertas = av.filter((a) => !/^Para informação/.test(a));
+  const texto = textoEdoc(f, x);
+  const mapa = [...(MAPAS || []), ...(est.mapas || [])].find((m) => /fornecimento|aquisi/i.test(m.nome || ""));
+  const propria = folhaPropria(x, (fat.dados && fat.dados.todas) || []);
+  const proxs = (fat.dados && fat.dados.prox) || {};
+  const cel = propria ? (proxs[propria.replace(/[.#$/\[\]]/g, "_")] || "A1") : (x._fc && x._r ? `${x._fc}${x._r}` : "");
+  const link = mapa && x._f ? linkCelula(mapa.link, propria || x._f, cel || "A1") : "";
+  const opc = fat.cands.slice(0, 10).map((c, i) => `<option value="${i}"${i === fat.i ? " selected" : ""}>${esc(corta(c.des, 70))} · ${esc(c.ano)} · ${esc(ESTADOS.fornecimentos[c.est] || "")}${c.porFat != null ? " · falta " + eurT(c.porFat) : ""}</option>`).join("");
+  res.innerHTML = `
+    ${x.gestor ? `<div class="fat-enviar">Enviar a: <strong>${esc(nomeProprio(x.gestor))}</strong><span class="muted small">gestor do contrato</span></div>` : ""}
+    ${fat.cands.length > 1 ? `<label class="f">Contrato (${fat.cands.length} deste fornecedor)<select id="fatCand">${opc}</select></label>` : ""}
+    ${alertas.length ? `<ul class="fat-avisos">${alertas.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+    <div class="fat-texto" id="fatTexto"><ul>${texto.split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>
+    <div class="fat-acts">
+      <button class="btn primary" type="button" id="fatCopiar">Copiar texto</button>
+      ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Abrir o mapa em ${esc(propria || x._f)}!${esc(cel)}</a>` : ""}
+      <button class="btn ghost" type="button" id="fatOutra">Outra fatura</button>
+    </div>
+    ${propria ? `<p class="muted small">As faturas deste contrato registam-se na folha «${esc(propria)}»: a próxima vai na célula ${esc(cel)}.</p>` : x._f ? `<p class="muted small">No mapa: folha ${esc(x._f)}, linha ${esc(x._r || "?")}${x._fc ? `, coluna ${esc(x._fc)} (primeira «fatura» vazia)` : ""}.</p>` : ""}
+    ${info.length ? `<ul class="fat-avisos info">${info.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+    <details><summary>Dados lidos da fatura (pode corrigir)</summary>
+      <div class="fat-dados">
+        <label>Fornecedor<input id="fatForn" value="${esc(f.fornecedor)}"></label>
+        <label>N.º da fatura<input id="fatNum" value="${esc(f.numero)}"></label>
+        <label>Data<input id="fatData" value="${esc(f.data)}" placeholder="dd/mm/aaaa"></label>
+        <label>Total com IVA (€)<input id="fatTot" value="${f.total != null ? f.total.toFixed(2) : ""}" inputmode="decimal"></label>
+        <label>Requisição<input id="fatReq" value="${esc(f.requisicao)}"></label>
+      </div>
+      <button class="btn small" type="button" id="fatAtual">Atualizar o texto</button>
+    </details>`;
+  if ($("fatCand")) $("fatCand").onchange = (e) => { fat.i = +e.target.value; fatDesenhar(); };
+  $("fatOutra").onclick = () => { fat.f = null; res.innerHTML = ""; $("fatFile").click(); };
+  $("fatAtual").onclick = () => {
+    Object.assign(fat.f, { fornecedor: $("fatForn").value.trim(), numero: $("fatNum").value.trim(), data: $("fatData").value.trim(), requisicao: $("fatReq").value.trim(), total: (() => { const v = parseFloat($("fatTot").value.replace(",", ".")); return Number.isFinite(v) ? v : null; })() });
+    fat.i = 0; fatDesenhar();
+  };
+  $("fatCopiar").onclick = async () => {
+    const ls = texto.split("\n"), html = `<ul style="list-style-type:circle">${ls.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
+    try {
+      if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([ls.join("\n")], { type: "text/plain" }) })]);
+      else await navigator.clipboard.writeText(ls.join("\n"));
+      $("fatStatus").textContent = "Texto copiado. Cole-o na etapa do eDoc."; $("fatStatus").className = "status";
+    } catch { $("fatStatus").textContent = "Não consegui copiar: selecione o texto e use Ctrl+C."; $("fatStatus").className = "status err"; }
+  };
+}
+$("fatFile").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) fatLer(f); });
+["dragenter", "dragover"].forEach((ev) => $("fatDrop").addEventListener(ev, (e) => { e.preventDefault(); $("fatDrop").classList.add("over"); }));
+["dragleave", "drop"].forEach((ev) => $("fatDrop").addEventListener(ev, (e) => { e.preventDefault(); $("fatDrop").classList.remove("over"); }));
+$("fatDrop").addEventListener("drop", (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => /pdf$/i.test(x.type) || /\.pdf$/i.test(x.name)); if (f) fatLer(f); });
+$("btnFerramentas").addEventListener("click", () => fatOuvirMapa());

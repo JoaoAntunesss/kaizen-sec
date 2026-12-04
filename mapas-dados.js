@@ -28,6 +28,7 @@ export function data(v) {
   return d.toISOString().slice(0, 10);
 }
 
+const letraCol = (i) => { let s = ""; i += 1; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
 const anoFolha = (nome) => { const m = String(nome).trim().match(/^(?:DC\s*)?(20\d\d)$/i); return m ? +m[1] : 0; };
 
 // Que mapa é este Excel?
@@ -58,6 +59,7 @@ const COLS = {
   fornecimentos: {
     edoc: /^edoc$/, nproc: /^proc\.?$/, div: /^divisao/, des: /^designacao/, gestor: /^gestor/, adj: /^adjudicatario/, proc: /tipo de procedimento/, dCont: /data da contratualizacao/,
     valor: /^valor/, prazo: /^prazo/, ini: /^inicio/, concl: /^conclusao/, estado: /^estado$/, ponto: /ponto de situacao/, fat: /total faturado/, porFat: /por faturar/,
+    cls: /classificacao economica/, rec: /^rec$|^red$/, comp: /^compr/, cEsc: /contrato escrito/,
   },
 };
 const DATAS = new Set(["dCont", "cons", "concl", "rp", "a1", "a2", "a3", "a4", "a5", "rd", "ini"]);
@@ -82,6 +84,11 @@ export function lerMapa(folhas, tipo = tipoMapa(folhas)) {
         else if (NUMS.has(k)) { const x = numero(v); if (x !== null) o[k] = Math.round(x * 100) / 100; }
         else { const t = String(v || "").replace(/\s+/g, " ").trim(); if (t && t !== "-") o[k] = t.slice(0, 300); }
       }
+      // onde está a linha no Excel, e a primeira coluna «fatura N» vazia (para abrir o mapa na célula certa)
+      o._f = f.nome.trim(); if (r.n) o._r = r.n;
+      const fc = cab.map((c, j) => (/^fatura \d+$/.test(c) ? j : -1)).filter((j) => j >= 0);
+      const livre = fc.find((j) => !String(r[j] || "").trim());
+      if (fc.length) o._fc = letraCol(livre ?? fc[fc.length - 1]);
       o.est = estadoCod(o.estado);
       if (!o.est && tipo === "fornecimentos") { const p = estadoCod(o.ponto); if (p !== "outro") o.est = p; }
       linhas.push(o); n++;
@@ -89,6 +96,22 @@ export function lerMapa(folhas, tipo = tipoMapa(folhas)) {
     usadas.push(`${f.nome.trim()} (${n})`);
   }
   return { tipo, linhas, folhas: usadas };
+}
+
+// Folhas próprias de faturação («Carpeneu - 2026»): as colunas «fatura 1…12» são uma grelha preenchida linha a linha.
+// Devolve a primeira célula vazia dessa grelha (onde vai a próxima fatura), ou "".
+export function proximaFatura(folha) {
+  const rows = folha.rows || [];
+  const h = rows.findIndex((r) => r.some((c) => /^fatura 1$/.test(norm(c))));
+  if (h < 0) return "";
+  const cols = rows[h].map((c, j) => (/^fatura \d+$/.test(norm(c)) ? j : -1)).filter((j) => j >= 0);
+  const nLinha = (i) => rows[i].n || i + 1;
+  for (let i = h + 1; i < rows.length; i++) {
+    const vazias = cols.filter((j) => !String(rows[i][j] || "").trim());
+    if (vazias.length === cols.length) return `${letraCol(cols[0])}${nLinha(i)}`;
+    if (vazias.length) return `${letraCol(vazias[0])}${nLinha(i)}`;
+  }
+  return rows.length ? `${letraCol(cols[0])}${nLinha(rows.length - 1) + 1}` : "";
 }
 
 /* ---------------- Indicadores ---------------- */

@@ -1042,3 +1042,18 @@ body.com-neve :is(main .panel,.equipa-hoje){padding-top:42px}
 .dlg-natal .dlg-acoes{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 /* Pá: cursor por cima da neve acumulada */
 html.neve-pa, html.neve-pa *{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg transform='rotate%2845 16 16%29 translate%2816 16%29 scale%28.92%29 translate%28-16 -16%29' stroke-linejoin='round'%3E%3Cpath d='M12.6 .8h6.8l-1.2 4.6h-4.4z M14.6 2.2h2.8l-.5 2h-1.8z' fill='%23ff6a1a' fill-rule='evenodd' stroke='%238a2f00' stroke-width='.8'/%3E%3Crect x='15.2' y='5.2' width='1.6' height='13.5' fill='%23c9cfd6' stroke='%234a525b' stroke-width='.7'/%3E%3Crect x='15.2' y='9' width='1.6' height='5' fill='%232b2f33'/%3E%3Cpath d='M12.4 18.2h7.2l4.6 10.8h-16.4z' fill='%23ff6a1a' stroke='%238a2f00' stroke-width='.9'/%3E%3Cpath d='M14.2 19.5l-2.6 9M16 19.5v9.4M17.8 19.5l2.6 9' stroke='%23ffb27a' stroke-width='.8'/%3E%3Cpath d='M7.6 29h16.8v1.8h-16.8z' fill='%23d7dde3' stroke='%234a525b' stroke-width='.7'/%3E%3C/g%3E%3C/svg%3E") 7 25, grab !important}
+
+/* Fatura → texto do eDoc */
+.fat-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:120px;border:2px dashed var(--line);border-radius:12px;background:var(--surface);cursor:pointer;text-align:center;padding:16px;transition:border-color .15s,background .15s}
+.fat-drop:hover,.fat-drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.fat-res{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.fat-enviar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-radius:10px;background:var(--accent-soft);color:var(--ink)}
+.fat-enviar strong{font-size:17px}
+.fat-texto{margin:0;padding:12px 14px 12px 34px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.fat-texto ul{margin:0;padding:0;list-style:circle}.fat-texto li{margin:2px 0}
+.fat-avisos{margin:0;padding:10px 14px 10px 30px;border-radius:10px;background:var(--late-soft);color:var(--late)}
+.fat-avisos.info{background:var(--accent-soft);color:var(--ink)}
+.fat-dados{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.fat-dados label{font-size:12px;color:var(--muted)}
+.fat-dados input{width:100%}
+.fat-acts{display:flex;gap:8px;flex-wrap:wrap}

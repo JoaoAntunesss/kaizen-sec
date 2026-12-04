@@ -1,0 +1,2 @@
+Tesseract.js 5 (Apache-2.0) e dados de português (tessdata best_int), usados pela ferramenta
+«Fatura → texto do eDoc» para ler faturas sem texto (OCR). Corre no browser: nada é enviado para fora.

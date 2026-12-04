@@ -1,0 +1,136 @@
+// Fatura → texto do eDoc. Lê os dados da fatura (texto do PDF ou OCR), encontra o contrato no mapa de Fornecimentos
+// e escreve o texto da etapa «Validar Documento Financeiro». Tudo corre no browser; nada é enviado para fora.
+
+const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const NIF_CMM = "501305912"; // NIF do Município: aparece em todas as faturas como cliente
+
+// «209,05», «1.234,56», «1 234,56», «209.05» → 209.05
+function valor(s) {
+  let t = String(s || "").replace(/[€\s ]/g, "");
+  if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/\.\d{3}(\.|$)/.test(t) && !/\.\d{1,2}$/.test(t)) t = t.replace(/\./g, "");
+  const n = Number(t.replace(/,/g, ""));
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+}
+function dataPt(s) {
+  const m = String(s).match(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/) || null;
+  if (m) return `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}/${m[3]}`;
+  const i = String(s).match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  return i ? `${i[3].padStart(2, "0")}/${i[2].padStart(2, "0")}/${i[1]}` : "";
+}
+
+// Lê os campos da fatura a partir do texto (pdf.js ou OCR).
+export function lerFatura(texto) {
+  const t = String(texto || "").replace(/\r/g, "");
+  const linhas = t.split(/\n/).map((l) => l.trim()).filter(Boolean);
+  const f = { fornecedor: "", nif: "", numero: "", data: "", total: null, requisicao: "", texto: t.slice(0, 6000) };
+  f.matriculas = [...new Set([...t.toUpperCase().matchAll(/\b([A-Z0-9]{2})-([A-Z0-9]{2})-([A-Z0-9]{2})\b/g)].map((m) => m.slice(1).join("-")).filter((m) => /[A-Z]/.test(m) && /\d/.test(m)))];
+  // fornecedor: primeira linha com letras, antes de moradas/NIF, que não seja título
+  f.fornecedor = (linhas.find((l) => /[a-z]{3}/i.test(l) && !/^(fatura|factura|original|duplicado|p[aá]gina|exmo|nif|contribuinte|tel|e-?mail|www\.|rua|av\.)/i.test(l)) || "").replace(/\s{2,}.*/, "").slice(0, 80);
+  // NIF do fornecedor: o primeiro que não é o do Município
+  const nifs = [...t.matchAll(/\b([125689]\d{8})\b/g)].map((m) => m[1]).filter((n) => n !== NIF_CMM);
+  f.nif = nifs[0] || "";
+  // número: «Fatura Nº FAO04 FO2604/2954», «Fatura FT 2026/123», «Fatura-Recibo FR A/45»
+  const mn = t.match(/fa[c]?tura(?:[- ]recibo)?\s*(?:n\.?\s*[º°o]?|n[uú]mero)?\s*[:.]?\s*((?:[A-Z0-9.\-]+\s+){0,2}[A-Z0-9.\-]*\/\d+)/i);
+  if (mn) { const tokens = mn[1].trim().split(/\s+/); f.numero = tokens[tokens.length - 1]; f.numeroCompleto = mn[1].trim(); }
+  // data: na linha a seguir ao cabeçalho que começa por «Data» (o OCR às vezes perde um traço: «2611-2026»);
+  // senão «Data …: dd-mm-aaaa»; senão a primeira data do documento
+  const RXD = /(\d{1,2})[-/.]?(\d{2})[-/.](\d{4})|(\d{4})-(\d{2})-(\d{2})/;
+  const dd = (m) => m ? (m[4] ? `${m[6]}/${m[5]}/${m[4]}` : `${m[1].padStart(2, "0")}/${m[2]}/${m[3]}`) : "";
+  for (let i = 0; i < linhas.length - 1 && !f.data; i++) {
+    if (/^[^a-z0-9]*data\b/i.test(linhas[i]) && !/vencimento/i.test(linhas[i].split(/\s+/)[0])) f.data = dd(linhas[i + 1].match(RXD));
+  }
+  if (!f.data) { const md = t.match(/data(?:\s+(?:de\s+)?emiss[aã]o|\s+do\s+documento)?\s*[:.]?\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{4}-\d{2}-\d{2})/i) || t.match(/(\d{1,2}[-/.]\d{1,2}[-/.]\d{4})/); if (md) f.data = dataPt(md[1]); }
+  // total: «Total (EURO)», «Total a pagar», «Total do documento», «Total geral»; senão o maior valor com «Total»
+  const mt = t.match(/total\s*(?:\(\s*eur[o]?\s*\)|a\s+pagar|do\s+documento|geral|€)[^\d\n]*\n?[^\d\n]*([\d.\s ]*\d,\d{2}|\d+\.\d{2})/i);
+  if (mt) f.total = valor(mt[1]);
+  if (f.total === null) {
+    const vs = [...t.matchAll(/total[^\n\d]*([\d.\s]*\d,\d{2})/gi)].map((m) => valor(m[1])).filter((x) => x !== null);
+    if (vs.length) f.total = Math.max(...vs);
+  }
+  // requisição: «Requisição: 830/2026» ou, em tabela, o valor na linha a seguir ao cabeçalho («830_2026», «830 2026»)
+  const mr = t.match(/requisi[cç][aã]o\s*(?:n\.?\s*[º°o]?)?\s*[:.]\s*(\d+)\s*[_/\-]\s*(\d{4})/i);
+  if (mr) f.requisicao = `${+mr[1]}/${mr[2]}`;
+  for (let i = 0; i < linhas.length - 1 && !f.requisicao; i++) {
+    if (!/requisi[cç][aã]o/i.test(linhas[i])) continue;
+    const prox = linhas[i + 1].replace(/\d{1,2}[-/.]?\d{2}[-/.]\d{4}/g, " ").replace(/\b\d{9}\b/g, " ");
+    const m = prox.match(/\b(\d{2,5})[ _/\-](20\d{2})\b/); if (m) f.requisicao = `${+m[1]}/${m[2]}`;
+  }
+  if (!f.requisicao) { const m2 = t.match(/\b(\d{2,5})_(20\d{2})\b/); if (m2) f.requisicao = `${+m2[1]}/${m2[2]}`; }
+  return f;
+}
+
+// Palavras que identificam a empresa («Carpneu, S.A.» ↔ «CARPNEU-SOC.COM.PNEUS…, S.A.»)
+const VAZIAS = new Set(["sa", "s", "a", "lda", "limitada", "unipessoal", "soc", "sociedade", "comercial", "com", "de", "da", "do", "das", "dos", "e", "portugal", "the"]);
+const palavras = (s) => norm(s).replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w.length >= 3 && !VAZIAS.has(w));
+function lev(a, b) { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; }
+const parecida = (a, b) => a === b || (a.length >= 5 && b.length >= 5 && (a.startsWith(b) || b.startsWith(a) || lev(a, b) <= 1));
+export function semelhanca(fornecedor, adj) {
+  const p = palavras(fornecedor), q = palavras(adj);
+  if (!p.length || !q.length) return 0;
+  let s = 0; for (const w of p) if (q.some((x) => parecida(w, x))) s++;
+  if (p[0] && q[0] && parecida(p[0], q[0])) s += 1; // a primeira palavra (a marca) pesa mais
+  return s / (p.length + 1);
+}
+
+// Contratos possíveis para a fatura, do mais provável para o menos provável.
+export function candidatos(fat, linhas) {
+  const ano = +(fat.data || "").slice(-4) || new Date().getFullYear();
+  return (linhas || [])
+    .map((x) => ({ x, s: semelhanca(fat.fornecedor, x.adj) }))
+    .filter((c) => c.s >= 0.34 && c.x.est !== "canc" && !(c.x.est === "conc" && !(c.x.porFat > 0)))
+    .map((c) => {
+      const x = c.x; let p = c.s * 10;
+      if (x.est === "exec") p += 3;
+      if (x.porFat != null && fat.total != null && x.porFat >= fat.total) p += 2;
+      if (x.rec && fat.requisicao && String(x.rec).replace(/\s/g, "") === fat.requisicao) p += 4;
+      if (x.ano === ano) p += 1;
+      const des = norm(x.des).toUpperCase();
+      if ((fat.matriculas || []).some((m) => des.includes(m))) p += 6;
+      const corpo = norm(fat.texto || ""), ws = palavras(x.des).filter((w) => w.length >= 5);
+      p += Math.min(3, ws.filter((w) => corpo.includes(w)).length * 0.5);
+      return { ...c, p };
+    })
+    .sort((a, b) => b.p - a.p)
+    .map((c) => c.x);
+}
+
+const eur = (v) => v == null ? "" : v.toFixed(2);
+export function textoEdoc(fat, x) {
+  return [
+    `Fatura n.º FT ${fat.numero || "[n.º]"} de ${fat.data || "[data]"}, no valor de ${eur(fat.total) || "[valor]"}€, (IVA incluído), referente à prestação de serviço constante do processo ${x.nproc || "[processo]"} .`,
+    `Autorização de Despesa decorrida pelo ${String(x.edoc || "[AQUISICAO]").trim()}, anexado nos antecedentes e com a REC ${x.rec || "[REC]"}`,
+    `Remete-se o assunto à Competente Análise Técnica`,
+  ].join("\n");
+}
+
+export function avisos(fat, x) {
+  const a = [];
+  if (fat.requisicao && x.rec && String(x.rec).replace(/\s/g, "") !== fat.requisicao)
+    a.push(`Para informação: a fatura indica a requisição ${fat.requisicao}; no texto vai a REC do mapa (${x.rec}).`);
+  if (fat.total != null && x.porFat != null && fat.total > x.porFat + 0.005)
+    a.push(`A fatura (${eur(fat.total)} €) é maior do que o valor por faturar no mapa (${eur(x.porFat)} €).`);
+  if (x.est && x.est !== "exec") a.push(`O contrato está como «${x.estado || x.est}» no mapa.`);
+  if (x.concl && x.concl < new Date().toISOString().slice(0, 10)) a.push(`O prazo do contrato terminou a ${x.concl.split("-").reverse().join("/")}.`);
+  if (!fat.numero || !fat.data || fat.total == null) a.push("Não consegui ler todos os dados da fatura: confirme o número, a data e o valor.");
+  return a;
+}
+
+// Folha própria de faturação («Carpeneu - 2026») quando o ponto de situação diz que as faturas vão noutra folha.
+export function folhaPropria(x, nomes) {
+  if (!/folha/i.test(x.ponto || "")) return "";
+  const marca = palavras(x.adj)[0] || "";
+  const ano = String(x.ano || "");
+  const c = (nomes || []).filter((n) => palavras(n).some((w) => parecida(w, marca)));
+  return c.find((n) => n.includes(ano)) || c[0] || "";
+}
+
+// Endereço do Excel no SharePoint, aberto na célula certa (Excel na Web aceita activeCell)
+export function linkCelula(link, folha, celula) {
+  if (!link) return "";
+  const sep = link.includes("?") ? "&" : "?";
+  return `${link}${sep}activeCell=${encodeURIComponent(`'${folha}'!${celula}`)}`;
+}
+
+export const nomeProprio = (s) => String(s || "").toLowerCase().replace(/(^|\s)([a-zà-ú])/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E)\b/g, (w) => w.toLowerCase());

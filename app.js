@@ -25,7 +25,7 @@ const COL_VAR = ["--s1", "--s2", "--s3", "--s0"];
 const COL_CORES = COL_VAR.map((v) => `var(${v})`);
 const COL_ANTIGA = { "A fazer": "Planeado", "Pendente": "Necessário escalar" };
 const colNorm = (c) => COL_ANTIGA[c] || (COLS.includes(c) ? c : "Planeado");
-const MODELOS_VISAO = ["qwen/qwen3.8-27b", "qwen/qwen3.6-27b", "meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"];
+const MODELOS_VISAO = ["qwen/qwen3.8-27b", "meta-models/muse-spark-open"];
 const EST_PRES = { P: "Presente", F: "Falta", J: "Justificada" };
 
 const $ = (id) => document.getElementById(id);
@@ -2123,7 +2123,7 @@ $("przIni").value = hoje(); calcularPrazo();
 
 /* ---------------- MESTRE: assistente (IA via Groq) ---------------- */
 // Histórico guardado na base de dados por conta Google (kaizen_chat/<uid>): a app só lê e mostra o da própria conta.
-const MODELOS_TEXTO = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "moonshotai/kimi-k2-instruct", "openai/gpt-oss-20b", "llama-3.1-8b-instant"];
+const MODELOS_TEXTO = ["openai/gpt-oss-120b", "moonshotai/kimi-k2-instruct", "openai/gpt-oss-20b"];
 const CHAT_MAX_CONV = 40, CHAT_MAX_MSG = 60;
 const COL_CHAT = "kaizen_chat";
 let chatConvs = [], chatAtual = null, chatOcupado = false, chatSub = null, chatSubUid = "";

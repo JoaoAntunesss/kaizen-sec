@@ -3713,6 +3713,7 @@ async function paginasComoImagem(bytes, max = 2) {
 }
 async function textoDaFatura(f) {
   const bytes = new Uint8Array(await f.arrayBuffer());
+  fat.bytes = bytes; fat.img = null;
   if (f.type.startsWith("image/")) { const w = await carregarTesseract(); return (await w.recognize(f)).data.text; }
   const lib = await carregarPdfjs();
   const pdf = await lib.getDocument({ data: bytes.slice() }).promise;
@@ -3725,6 +3726,7 @@ async function textoDaFatura(f) {
   if (textoLegivel(t)) return t;
   $("fatStatus").textContent = "O PDF não tem texto legível: a ler a imagem da fatura (uns segundos)…";
   const [w, imgs] = await Promise.all([carregarTesseract(), paginasComoImagem(bytes)]);
+  fat.img = imgs[0] || null;
   let o = "";
   for (const c of imgs) o += (await w.recognize(c)).data.text + "\n";
   return o;
@@ -3738,6 +3740,30 @@ async function fatLer(f) {
     st.textContent = "";
     fatDesenhar();
   } catch (e) { console.warn(e); st.textContent = "Não consegui ler esta fatura. Confirme que é um PDF."; st.className = "status err"; }
+}
+// Plano B: quando a leitura no computador falha, a 1.ª página vai ao Groq (só quando se carrega no botão)
+async function fatLerIA() {
+  const st = $("fatStatus"); st.className = "status"; st.textContent = "A ler a fatura com IA…";
+  try {
+    let c = fat.img;
+    if (!c && fat.bytes) c = (await paginasComoImagem(fat.bytes, 1))[0];
+    if (!c) throw new Error("sem imagem");
+    const k = Math.min(1, 1600 / Math.max(c.width, c.height)), r = document.createElement("canvas");
+    r.width = Math.round(c.width * k); r.height = Math.round(c.height * k); r.getContext("2d").drawImage(c, 0, 0, r.width, r.height);
+    const j = await groqVisao(r.toDataURL("image/jpeg", 0.85), `Isto é uma fatura dirigida ao Município de Matosinhos (NIF 501305912). Extrai os dados do FORNECEDOR que emitiu a fatura.
+Responde com JSON: {"fornecedor": nome da empresa emitente, "nif": NIF do emitente (9 dígitos, nunca 501305912), "numero": número da fatura tal como aparece (ex.: "FAO04 FO2604/2954"), "data": data de emissão em dd/mm/aaaa (não a de vencimento), "total": total a pagar com IVA como número com ponto decimal, "requisicao": n.º de requisição se existir (ex.: "830/2026") ou ""}.
+${REGRAS}`);
+    if (!j) throw new Error("json");
+    const num = String(j.numero || "").trim().split(/\s+/).pop();
+    const tot = typeof j.total === "number" ? j.total : parseFloat(String(j.total || "").replace(/[^\d,.-]/g, "").replace(/\.(?=\d{3}\b)/g, "").replace(",", "."));
+    Object.assign(fat.f, {
+      fornecedor: j.fornecedor || fat.f.fornecedor, nif: /^\d{9}$/.test(j.nif || "") && j.nif !== "501305912" ? j.nif : fat.f.nif,
+      numero: num || fat.f.numero, data: /^\d{2}\/\d{2}\/\d{4}$/.test(j.data || "") ? j.data : fat.f.data,
+      total: Number.isFinite(tot) ? Math.round(tot * 100) / 100 : fat.f.total, requisicao: j.requisicao || fat.f.requisicao,
+    });
+    fat.i = 0; st.textContent = "Dados lidos com IA: confirme-os antes de copiar.";
+    fatDesenhar();
+  } catch (e) { console.warn(e); st.textContent = erroGroq(e, "fatura"); st.className = "status err"; }
 }
 function fatDesenhar() {
   const res = $("fatRes"), f = fat.f; if (!f) return;
@@ -3761,6 +3787,7 @@ function fatDesenhar() {
     <div class="fat-acts">
       <button class="btn primary" type="button" id="fatCopiar">Copiar texto</button>
       ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Abrir o mapa em ${esc(propria || x._f)}!${esc(cel)}</a>` : ""}
+      ${!semChave() ? `<button class="btn${(!f.numero || !f.data || f.total == null) ? " primary" : " ghost"}" type="button" id="fatIA" title="Envia a imagem da 1.ª página ao Groq para ler os dados">Ler com IA</button>` : ""}
       <button class="btn ghost" type="button" id="fatOutra">Outra fatura</button>
     </div>
     ${propria ? `<p class="muted small">As faturas deste contrato registam-se na folha «${esc(propria)}»: a próxima vai na célula ${esc(cel)}.</p>` : x._f ? `<p class="muted small">No mapa: folha ${esc(x._f)}, linha ${esc(x._r || "?")}${x._fc ? `, coluna ${esc(x._fc)} (primeira «fatura» vazia)` : ""}.</p>` : ""}
@@ -3777,6 +3804,7 @@ function fatDesenhar() {
     </details>`;
   if ($("fatCand")) $("fatCand").onchange = (e) => { fat.i = +e.target.value; fatDesenhar(); };
   $("fatOutra").onclick = () => { fat.f = null; res.innerHTML = ""; $("fatFile").click(); };
+  if ($("fatIA")) $("fatIA").onclick = fatLerIA;
   $("fatAtual").onclick = () => {
     Object.assign(fat.f, { fornecedor: $("fatForn").value.trim(), numero: $("fatNum").value.trim(), data: $("fatData").value.trim(), requisicao: $("fatReq").value.trim(), total: (() => { const v = parseFloat($("fatTot").value.replace(",", ".")); return Number.isFinite(v) ? v : null; })() });
     fat.i = 0; fatDesenhar();

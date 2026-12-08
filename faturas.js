@@ -57,6 +57,11 @@ export function lerFatura(texto) {
     const m = prox.match(/\b(\d{2,5})[ _/\-](20\d{2})\b/); if (m) f.requisicao = `${+m[1]}/${m[2]}`;
   }
   if (!f.requisicao) { const m2 = t.match(/\b(\d{2,5})_(20\d{2})\b/); if (m2) f.requisicao = `${+m2[1]}/${m2[2]}`; }
+  // compromisso: «Compromisso n.º 1234/2023», «N.º Compromisso: 1234»
+  const mc = t.match(/compromisso\s*(?:n\.?\s*[º°o]?)?\s*[:.]?\s*(\d{1,7})(?:\s*[_/\-]\s*(20\d{2}))?/i);
+  if (mc) f.compromisso = mc[2] ? `${+mc[1]}/${mc[2]}` : String(+mc[1]);
+  // todas as referências «número/ano» do documento (processo, contrato, eDoc…), sem as datas
+  f.refs = [...new Set([...t.replace(/\d{1,2}[-/.]\d{1,2}[-/.]\d{4}/g, " ").matchAll(/\b(\d{1,6})\s*[_/]\s*(20\d{2})\b/g)].map((m) => `${+m[1]}/${m[2]}`))];
   return f;
 }
 
@@ -74,26 +79,48 @@ export function semelhanca(fornecedor, adj) {
   return s / (p.length + 1);
 }
 
+// «EDOC/2023/1234», «1234/2023», «Proc. 45/2024» → ["1234/2023"]; «1234» → ["1234"]
+function refsDe(v) {
+  const t = String(v || "");
+  const r = [...t.matchAll(/(\d{1,7})\s*[_/]\s*(20\d{2})\b/g)].map((m) => `${+m[1]}/${m[2]}`);
+  for (const m of t.matchAll(/\b(20\d{2})\s*[_/]\s*(\d{1,7})\b/g)) r.push(`${+m[2]}/${m[1]}`);
+  if (!r.length && /^\s*\d{1,7}\s*$/.test(t)) r.push(String(+t));
+  return r;
+}
+const iso = (d) => { const m = String(d || "").match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
+const maisDias = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+
 // Contratos possíveis para a fatura, do mais provável para o menos provável.
+// A mesma empresa pode ter vários contratos (de 2023, 2024, 2025…): o que decide é o que a fatura diz
+// (requisição, compromisso, n.º do processo ou do eDoc), depois o valor por faturar e as datas do contrato.
+// Cada candidato vem com «_certo» quando a fatura o identifica sem dúvida.
 export function candidatos(fat, linhas) {
-  const ano = +(fat.data || "").slice(-4) || new Date().getFullYear();
+  const dFat = iso(fat.data);
+  const refsFat = new Set([...(fat.refs || []), fat.requisicao, fat.compromisso].filter(Boolean));
   return (linhas || [])
     .map((x) => ({ x, s: semelhanca(fat.fornecedor, x.adj) }))
     .filter((c) => c.s >= 0.34 && c.x.est !== "canc" && !(c.x.est === "conc" && !(c.x.porFat > 0)))
     .map((c) => {
-      const x = c.x; let p = c.s * 10;
-      if (x.est === "exec") p += 3;
-      if (x.porFat != null && fat.total != null && x.porFat >= fat.total) p += 2;
-      if (x.rec && fat.requisicao && String(x.rec).replace(/\s/g, "") === fat.requisicao) p += 4;
-      if (x.ano === ano) p += 1;
-      const des = norm(x.des).toUpperCase();
-      if ((fat.matriculas || []).some((m) => des.includes(m))) p += 6;
+      const x = c.x; let p = c.s * 10, certo = false;
+      // o que a fatura diz sobre o contrato
+      if (x.rec && fat.requisicao && String(x.rec).replace(/\s/g, "") === fat.requisicao) { p += 25; certo = true; }
+      const refsX = [...refsDe(x.rec), ...refsDe(x.comp), ...refsDe(x.nproc), ...refsDe(x.edoc)];
+      if (refsX.some((r) => refsFat.has(r))) { p += 20; certo = true; }
+      if (x.comp && fat.compromisso && String(x.comp).replace(/\s/g, "") === fat.compromisso) { p += 25; certo = true; }
+      if ((fat.matriculas || []).some((m) => norm(x.des).toUpperCase().includes(m))) p += 6;
+      // dinheiro: um contrato sem valor por faturar suficiente quase nunca é o certo
+      if (x.porFat != null && fat.total != null) p += x.porFat + 0.005 >= fat.total ? 2 : -4;
+      // datas: a fatura não pode ser anterior ao contrato; muito depois do fim também é pouco provável
+      const ini = x.ini || x.dCont;
+      if (dFat && ini && dFat < ini) p -= 5;
+      if (dFat && ini && dFat >= ini && (!x.concl || dFat <= maisDias(x.concl, 120))) p += 2;
+      if (x.est === "exec") p += 1;
       const corpo = norm(fat.texto || ""), ws = palavras(x.des).filter((w) => w.length >= 5);
       p += Math.min(3, ws.filter((w) => corpo.includes(w)).length * 0.5);
-      return { ...c, p };
+      return { ...c, p, certo };
     })
     .sort((a, b) => b.p - a.p)
-    .map((c) => c.x);
+    .map((c) => ({ ...c.x, _p: c.p, _certo: c.certo }));
 }
 
 const eur = (v) => v == null ? "" : v.toFixed(2);
@@ -105,8 +132,12 @@ export function textoEdoc(fat, x) {
   ].join("\n");
 }
 
-export function avisos(fat, x) {
+export function avisos(fat, x, cands = []) {
   const a = [];
+  if (cands.length > 1 && !x._certo) {
+    const anos = [...new Set(cands.slice(0, 6).map((c) => c.ano).filter(Boolean))].sort().join(", ");
+    a.push(`Este fornecedor tem ${cands.length} contratos no mapa${anos ? ` (${anos})` : ""} e a fatura não indica a requisição, o compromisso nem o processo: confirme o contrato na lista antes de copiar.`);
+  }
   if (fat.requisicao && x.rec && String(x.rec).replace(/\s/g, "") !== fat.requisicao)
     a.push(`Para informação: a fatura indica a requisição ${fat.requisicao}; no texto vai a REC do mapa (${x.rec}).`);
   if (fat.total != null && x.porFat != null && fat.total > x.porFat + 0.005)

@@ -2810,7 +2810,9 @@ $("mpFicheiro").addEventListener("change", async (e) => {
     const r = lerMapa(folhas, t);
     if (!r.linhas.length) { st.textContent = `Não encontrei folhas de ${ANO_INICIO} em diante com linhas preenchidas.`; st.className = "status err"; return; }
     const prox = {}; folhas.forEach((x) => { const c = proximaFatura(x); if (c) prox[x.nome.replace(/[.#$/\[\]]/g, "_")] = c; });
-    const reg = { linhas: r.linhas, folhas: r.folhas, todas: folhas.map((x) => x.nome), prox, ficheiro: f.name.slice(0, 120), carregadoPor: euNome() || quem(), carregadoEm: new Date().toISOString() };
+    // contratos de anos anteriores (2023…) ficam à parte: não entram nos painéis, só servem para encontrar o contrato de uma fatura
+    const antigas = t === "fornecimentos" ? lerMapa(folhas, t, 2020).linhas.filter((x) => x.ano < ANO_INICIO) : [];
+    const reg = { linhas: r.linhas, antigas, folhas: r.folhas, todas: folhas.map((x) => x.nome), prox, ficheiro: f.name.slice(0, 120), carregadoPor: euNome() || quem(), carregadoEm: new Date().toISOString() };
     if (!fb) throw new Error("fb");
     await fb.D.set(fb.D.ref(fb.db, `${COL_MAPAS_DADOS}/${t}`), reg);
     mp.dados[t] = reg; mp.ano = "";
@@ -3767,10 +3769,10 @@ ${REGRAS}`);
 }
 function fatDesenhar() {
   const res = $("fatRes"), f = fat.f; if (!f) return;
-  const linhas = (fat.dados && fat.dados.linhas) || [];
+  const linhas = [...((fat.dados && fat.dados.linhas) || []), ...((fat.dados && fat.dados.antigas) || [])];
   fat.cands = candidatos(f, linhas);
   const x = fat.cands[fat.i] || {};
-  const av = linhas.length ? (fat.cands.length ? avisosFatura(f, x) : ["Não encontrei este fornecedor no mapa de Fornecimentos. Escolha o contrato à mão ou confirme o nome."]) : ["O mapa de Fornecimentos ainda não foi carregado: abra Mapas › Fornecimentos › Painel › Carregar Excel."];
+  const av = linhas.length ? (fat.cands.length ? avisosFatura(f, x, fat.cands) : ["Não encontrei este fornecedor no mapa de Fornecimentos. Escolha o contrato à mão ou confirme o nome."]) : ["O mapa de Fornecimentos ainda não foi carregado: abra Mapas › Fornecimentos › Painel › Carregar Excel."];
   const info = av.filter((a) => /^Para informação/.test(a)), alertas = av.filter((a) => !/^Para informação/.test(a));
   const texto = textoEdoc(f, x);
   const mapa = [...(MAPAS || []), ...(est.mapas || [])].find((m) => /fornecimento|aquisi/i.test(m.nome || ""));
@@ -3778,7 +3780,7 @@ function fatDesenhar() {
   const proxs = (fat.dados && fat.dados.prox) || {};
   const cel = propria ? (proxs[propria.replace(/[.#$/\[\]]/g, "_")] || "A1") : (x._fc && x._r ? `${x._fc}${x._r}` : "");
   const link = mapa && x._f ? linkCelula(mapa.link, propria || x._f, cel || "A1") : "";
-  const opc = fat.cands.slice(0, 10).map((c, i) => `<option value="${i}"${i === fat.i ? " selected" : ""}>${esc(corta(c.des, 70))} · ${esc(c.ano)} · ${esc(ESTADOS.fornecimentos[c.est] || "")}${c.porFat != null ? " · falta " + eurT(c.porFat) : ""}</option>`).join("");
+  const opc = fat.cands.slice(0, 10).map((c, i) => `<option value="${i}"${i === fat.i ? " selected" : ""}>${c._certo ? "Indicado na fatura · " : ""}${esc(corta(c.des, 70))} · ${esc(c.ano)} · ${esc(ESTADOS.fornecimentos[c.est] || "")}${c.porFat != null ? " · falta " + eurT(c.porFat) : ""}</option>`).join("");
   res.innerHTML = `
     ${x.gestor ? `<div class="fat-enviar">Enviar a: <strong>${esc(nomeProprio(x.gestor))}</strong><span class="muted small">gestor do contrato</span></div>` : ""}
     ${fat.cands.length > 1 ? `<label class="f">Contrato (${fat.cands.length} deste fornecedor)<select id="fatCand">${opc}</select></label>` : ""}

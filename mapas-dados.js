@@ -66,11 +66,11 @@ const DATAS = new Set(["dCont", "cons", "concl", "rp", "a1", "a2", "a3", "a4", "
 const NUMS = new Set(["valor", "valorIva", "prazo", "fat", "porFat"]);
 
 // Lê as folhas anuais (a partir de ANO_INICIO) e devolve as linhas normalizadas.
-export function lerMapa(folhas, tipo = tipoMapa(folhas)) {
+export function lerMapa(folhas, tipo = tipoMapa(folhas), desde = ANO_INICIO) {
   const mapa = COLS[tipo]; if (!mapa) return { tipo: "", linhas: [], folhas: [] };
   const linhas = [], usadas = [];
   for (const f of folhas) {
-    const ano = anoFolha(f.nome); if (!ano || ano < ANO_INICIO) continue;
+    const ano = anoFolha(f.nome); if (!ano || ano < desde) continue;
     const h = f.rows.findIndex((r) => r.some((c) => /^designacao$/.test(norm(c)))); if (h < 0) continue;
     const cab = f.rows[h].map(norm), idx = {};
     for (const [k, rx] of Object.entries(mapa)) { const i = cab.findIndex((c, j) => c && rx.test(c) && !Object.values(idx).includes(j)); if (i >= 0) idx[k] = i; }

@@ -1057,3 +1057,14 @@ html.neve-pa, html.neve-pa *{cursor:url("data:image/svg+xml,%3Csvg xmlns='http:/
 .fat-dados label{font-size:12px;color:var(--muted)}
 .fat-dados input{width:100%}
 .fat-acts{display:flex;gap:8px;flex-wrap:wrap}
+.fat-cands{display:flex;flex-direction:column;gap:6px}
+.fat-cands-h{font-weight:600}
+.fat-cands-q{width:100%}
+.fat-cands-l{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto;padding:2px}
+.fat-cand{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);cursor:pointer;font:inherit}
+.fat-cand:hover{border-color:var(--accent)}
+.fat-cand.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent);background:var(--accent-soft)}
+.fat-cand .fc-t{font-weight:600}
+.fat-cand .fc-m{font-size:12px;color:var(--muted)}
+.fat-cand .fc-ok{color:var(--accent)}
+.fat-cand[hidden]{display:none}

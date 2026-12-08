@@ -3780,10 +3780,19 @@ function fatDesenhar() {
   const proxs = (fat.dados && fat.dados.prox) || {};
   const cel = propria ? (proxs[propria.replace(/[.#$/\[\]]/g, "_")] || "A1") : (x._fc && x._r ? `${x._fc}${x._r}` : "");
   const link = mapa && x._f ? linkCelula(mapa.link, propria || x._f, cel || "A1") : "";
-  const opc = fat.cands.slice(0, 10).map((c, i) => `<option value="${i}"${i === fat.i ? " selected" : ""}>${c._certo ? "Indicado na fatura · " : ""}${esc(corta(c.des, 70))} · ${esc(c.ano)} · ${esc(ESTADOS.fornecimentos[c.est] || "")}${c.porFat != null ? " · falta " + eurT(c.porFat) : ""}</option>`).join("");
+  // lista de contratos para escolher (todos, com filtro quando são muitos); o texto e o link do Excel seguem o escolhido
+  const nC = fat.cands.length;
+  const lista = nC > 1 ? `<div class="fat-cands">
+      <div class="fat-cands-h">Contrato <span class="muted">· ${nC} deste fornecedor${x._certo ? "" : ". Escolha o certo"}</span></div>
+      ${nC > 5 ? `<input id="fatCandQ" class="fat-cands-q" type="search" placeholder="Filtrar por designação, ano, processo ou REC" value="${esc(fat.q || "")}">` : ""}
+      <div class="fat-cands-l" id="fatCands" role="radiogroup">${fat.cands.map((c, i) => `<button type="button" role="radio" aria-checked="${i === fat.i}" class="fat-cand${i === fat.i ? " on" : ""}" data-i="${i}" data-q="${esc([c.des, c.ano, c.nproc, c.rec, c.comp, c.edoc].filter(Boolean).join(" ").toLowerCase())}">
+        <span class="fc-t">${esc(corta(c.des, 110))}</span>
+        <span class="fc-m">${c._certo ? `<b class="fc-ok">Indicado na fatura</b> · ` : ""}${esc(c.ano)} · ${esc(ESTADOS.fornecimentos[c.est] || "Sem estado")}${c.porFat != null ? ` · falta ${eurT(c.porFat)}` : ""}${c.nproc ? ` · Proc. ${esc(c.nproc)}` : ""}${c.rec ? ` · REC ${esc(c.rec)}` : ""}${c._f ? ` · folha ${esc(c._f)}${c._r ? `, linha ${esc(c._r)}` : ""}` : ""}</span>
+      </button>`).join("")}</div>
+    </div>` : "";
   res.innerHTML = `
     ${x.gestor ? `<div class="fat-enviar">Enviar a: <strong>${esc(nomeProprio(x.gestor))}</strong><span class="muted small">gestor do contrato</span></div>` : ""}
-    ${fat.cands.length > 1 ? `<label class="f">Contrato (${fat.cands.length} deste fornecedor)<select id="fatCand">${opc}</select></label>` : ""}
+    ${lista}
     ${alertas.length ? `<ul class="fat-avisos">${alertas.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
     <div class="fat-texto" id="fatTexto"><ul>${texto.split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>
     <div class="fat-acts">
@@ -3804,7 +3813,11 @@ function fatDesenhar() {
       </div>
       <button class="btn small" type="button" id="fatAtual">Atualizar o texto</button>
     </details>`;
-  if ($("fatCand")) $("fatCand").onchange = (e) => { fat.i = +e.target.value; fatDesenhar(); };
+  const filtrar = () => { const q = normCt($("fatCandQ")?.value || "").trim(); fat.q = $("fatCandQ")?.value || ""; document.querySelectorAll("#fatCands .fat-cand").forEach((b) => { b.hidden = !!q && !q.split(" ").every((w) => b.dataset.q.normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(w)); }); };
+  if ($("fatCands")) {
+    $("fatCands").onclick = (e) => { const b = e.target.closest(".fat-cand"); if (!b) return; const top = $("fatCands").scrollTop; fat.i = +b.dataset.i; fatDesenhar(); $("fatCands").scrollTop = top; };
+    if ($("fatCandQ")) { $("fatCandQ").oninput = filtrar; filtrar(); }
+  }
   $("fatOutra").onclick = () => { fat.f = null; res.innerHTML = ""; $("fatFile").click(); };
   if ($("fatIA")) $("fatIA").onclick = fatLerIA;
   $("fatAtual").onclick = () => {

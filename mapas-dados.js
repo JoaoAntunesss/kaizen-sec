@@ -128,6 +128,7 @@ export function lerAntigas(folhas) {
       const livre = fc.find((j) => !String(r[j] || "").trim());
       if (fc.length) o._fc = letraCol(livre ?? fc[fc.length - 1]);
       const p = estadoCod(o.ponto); o.est = p === "outro" ? "" : p;
+      if (o.est) o.estado = ESTADOS.fornecimentos[o.est];
       linhas.push(o);
     }
   }

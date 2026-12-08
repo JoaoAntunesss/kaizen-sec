@@ -134,7 +134,7 @@ export function textoEdoc(fat, x) {
 
 export function avisos(fat, x, cands = []) {
   const a = [];
-  if (cands.length > 1 && !x._certo) {
+  if (cands.length > 1 && !x._certo && !x._manual) {
     const anos = [...new Set(cands.slice(0, 6).map((c) => c.ano).filter(Boolean))].sort().join(", ");
     a.push(`Este fornecedor tem ${cands.length} contratos no mapa${anos ? ` (${anos})` : ""} e a fatura não indica a requisição, o compromisso nem o processo: confirme o contrato na lista antes de copiar.`);
   }

@@ -1068,3 +1068,5 @@ html.neve-pa, html.neve-pa *{cursor:url("data:image/svg+xml,%3Csvg xmlns='http:/
 .fat-cand .fc-m{font-size:12px;color:var(--muted)}
 .fat-cand .fc-ok{color:var(--accent)}
 .fat-cand[hidden]{display:none}
+.fat-procura summary{cursor:pointer;color:var(--accent);font-size:13px}
+.fat-procura[open]{display:flex;flex-direction:column;gap:6px}

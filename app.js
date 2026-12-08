@@ -3738,7 +3738,7 @@ async function fatLer(f) {
   fatOuvirMapa();
   try {
     const t = await textoDaFatura(f);
-    fat.f = lerFatura(t); fat.f.ficheiro = f.name; fat.i = 0;
+    fat.f = lerFatura(t); fat.f.ficheiro = f.name; fat.i = 0; fat.manual = null; fat.q = ""; fat.pq = "";
     st.textContent = "";
     fatDesenhar();
   } catch (e) { console.warn(e); st.textContent = "Não consegui ler esta fatura. Confirme que é um PDF."; st.className = "status err"; }
@@ -3771,8 +3771,9 @@ function fatDesenhar() {
   const res = $("fatRes"), f = fat.f; if (!f) return;
   const linhas = [...((fat.dados && fat.dados.linhas) || []), ...((fat.dados && fat.dados.antigas) || [])];
   fat.cands = candidatos(f, linhas);
+  if (fat.manual) fat.cands = [{ ...fat.manual, _certo: false, _manual: true }, ...fat.cands.filter((c) => !(c._f === fat.manual._f && c._r === fat.manual._r))];
   const x = fat.cands[fat.i] || {};
-  const av = linhas.length ? (fat.cands.length ? avisosFatura(f, x, fat.cands) : ["Não encontrei este fornecedor no mapa de Fornecimentos. Escolha o contrato à mão ou confirme o nome."]) : ["O mapa de Fornecimentos ainda não foi carregado: abra Mapas › Fornecimentos › Painel › Carregar Excel."];
+  const av = linhas.length ? (fat.cands.length ? avisosFatura(f, x, fat.cands) : ["Não encontrei este fornecedor no mapa de Fornecimentos. Procure o contrato no mapa ou corrija o nome em «Dados lidos da fatura»."]) : ["O mapa de Fornecimentos ainda não foi carregado: abra Mapas › Fornecimentos › Painel › Carregar Excel."];
   const info = av.filter((a) => /^Para informação/.test(a)), alertas = av.filter((a) => !/^Para informação/.test(a));
   const texto = textoEdoc(f, x);
   const mapa = [...(MAPAS || []), ...(est.mapas || [])].find((m) => /fornecimento|aquisi/i.test(m.nome || ""));
@@ -3782,17 +3783,21 @@ function fatDesenhar() {
   const link = mapa && x._f ? linkCelula(mapa.link, propria || x._f, cel || "A1") : "";
   // lista de contratos para escolher (todos, com filtro quando são muitos); o texto e o link do Excel seguem o escolhido
   const nC = fat.cands.length;
+  const procura = `<details class="fat-procura"${fat.pq ? " open" : ""}><summary>${nC ? "Não é nenhum destes? Procurar no mapa todo" : "Procurar o contrato no mapa"}</summary>
+      <input id="fatProcQ" class="fat-cands-q" type="search" placeholder="Empresa, designação, processo ou REC" value="${esc(fat.pq || "")}">
+      <div class="fat-cands-l" id="fatProcL"></div></details>`;
   const lista = nC > 1 ? `<div class="fat-cands">
       <div class="fat-cands-h">Contrato <span class="muted">· ${nC} deste fornecedor${x._certo ? "" : ". Escolha o certo"}</span></div>
       ${nC > 5 ? `<input id="fatCandQ" class="fat-cands-q" type="search" placeholder="Filtrar por designação, ano, processo ou REC" value="${esc(fat.q || "")}">` : ""}
       <div class="fat-cands-l" id="fatCands" role="radiogroup">${fat.cands.map((c, i) => `<button type="button" role="radio" aria-checked="${i === fat.i}" class="fat-cand${i === fat.i ? " on" : ""}" data-i="${i}" data-q="${esc([c.des, c.ano, c.nproc, c.rec, c.comp, c.edoc].filter(Boolean).join(" ").toLowerCase())}">
         <span class="fc-t">${esc(corta(c.des, 110))}</span>
-        <span class="fc-m">${c._certo ? `<b class="fc-ok">Indicado na fatura</b> · ` : ""}${esc(c.ano)} · ${esc(ESTADOS.fornecimentos[c.est] || "Sem estado")}${c.porFat != null ? ` · falta ${eurT(c.porFat)}` : ""}${c.nproc ? ` · Proc. ${esc(c.nproc)}` : ""}${c.rec ? ` · REC ${esc(c.rec)}` : ""}${c._f ? ` · folha ${esc(c._f)}${c._r ? `, linha ${esc(c._r)}` : ""}` : ""}</span>
+        <span class="fc-m">${c._certo ? `<b class="fc-ok">Indicado na fatura</b> · ` : ""}${c._manual ? `<b class="fc-ok">Escolhido por si</b> · ` : ""}${esc(c.ano)} · ${esc(ESTADOS.fornecimentos[c.est] || "Sem estado")}${c.porFat != null ? ` · falta ${eurT(c.porFat)}` : ""}${c.nproc ? ` · Proc. ${esc(c.nproc)}` : ""}${c.rec ? ` · REC ${esc(c.rec)}` : ""}${c._f ? ` · folha ${esc(c._f)}${c._r ? `, linha ${esc(c._r)}` : ""}` : ""}</span>
       </button>`).join("")}</div>
     </div>` : "";
   res.innerHTML = `
     ${x.gestor ? `<div class="fat-enviar">Enviar a: <strong>${esc(nomeProprio(x.gestor))}</strong><span class="muted small">gestor do contrato</span></div>` : ""}
     ${lista}
+    ${linhas.length ? procura : ""}
     ${alertas.length ? `<ul class="fat-avisos">${alertas.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
     <div class="fat-texto" id="fatTexto"><ul>${texto.split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>
     <div class="fat-acts">
@@ -3814,6 +3819,17 @@ function fatDesenhar() {
       <button class="btn small" type="button" id="fatAtual">Atualizar o texto</button>
     </details>`;
   const filtrar = () => { const q = normCt($("fatCandQ")?.value || "").trim(); fat.q = $("fatCandQ")?.value || ""; document.querySelectorAll("#fatCands .fat-cand").forEach((b) => { b.hidden = !!q && !q.split(" ").every((w) => b.dataset.q.normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(w)); }); };
+  // procura em todos os contratos do mapa (quando o automático não encontrou o certo)
+  const procurarTodos = () => {
+    const q = normCt($("fatProcQ")?.value || "").trim(); fat.pq = $("fatProcQ")?.value || "";
+    const L = $("fatProcL"); if (!L) return;
+    if (q.length < 2) { L.innerHTML = `<p class="muted small">Escreva pelo menos 2 letras.</p>`; return; }
+    const ws = q.split(/\s+/);
+    const achados = linhas.filter((c) => { const t = normCt([c.adj, c.des, c.ano, c.nproc, c.rec, c.comp, c.edoc].filter(Boolean).join(" ")); return ws.every((w) => t.includes(w)); }).slice(0, 30);
+    L.innerHTML = achados.length ? achados.map((c, k) => `<button type="button" class="fat-cand" data-k="${k}"><span class="fc-t">${esc(corta(c.des, 110))}</span><span class="fc-m">${esc(corta(c.adj || "", 50))} · ${esc(c.ano)} · ${esc(ESTADOS.fornecimentos[c.est] || "Sem estado")}${c.porFat != null ? ` · falta ${eurT(c.porFat)}` : ""}${c.nproc ? ` · Proc. ${esc(c.nproc)}` : ""}${c.rec ? ` · REC ${esc(c.rec)}` : ""}</span></button>`).join("") : `<p class="muted small">Nenhum contrato encontrado.</p>`;
+    L.onclick = (e) => { const b = e.target.closest(".fat-cand"); if (!b) return; fat.manual = achados[+b.dataset.k]; fat.i = 0; fat.pq = ""; fatDesenhar(); };
+  };
+  if ($("fatProcQ")) { $("fatProcQ").oninput = procurarTodos; if (fat.pq) procurarTodos(); }
   if ($("fatCands")) {
     $("fatCands").onclick = (e) => { const b = e.target.closest(".fat-cand"); if (!b) return; const top = $("fatCands").scrollTop; fat.i = +b.dataset.i; fatDesenhar(); $("fatCands").scrollTop = top; };
     if ($("fatCandQ")) { $("fatCandQ").oninput = filtrar; filtrar(); }

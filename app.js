@@ -3,7 +3,7 @@ import { MODELOS_OFICIO, modelosRelevantes } from "./modelos-oficio.js";
 import { CONTACTOS_BASE } from "./contactos-base.js";
 import { MANUAL_BASE, AREAS_MANUAL, procedimentosRelevantes } from "./manual-base.js";
 import { lerValor, valorCompleto, fmtEuros, eurosPorExtenso } from "./extenso.js";
-import { lerMapa, tipoMapa, indicadores, ESTADOS, ANO_INICIO, procurar, proximaFatura } from "./mapas-dados.js";
+import { lerMapa, lerAntigas, tipoMapa, indicadores, ESTADOS, ANO_INICIO, procurar, proximaFatura } from "./mapas-dados.js";
 import { lerFatura, candidatos, textoEdoc, avisos as avisosFatura, folhaPropria, linkCelula, nomeProprio } from "./faturas.js";
 const COL_EQUIPA = "kaizen_equipa";
 const COL_URGENTES = "kaizen_urgentes";
@@ -2811,7 +2811,7 @@ $("mpFicheiro").addEventListener("change", async (e) => {
     if (!r.linhas.length) { st.textContent = `Não encontrei folhas de ${ANO_INICIO} em diante com linhas preenchidas.`; st.className = "status err"; return; }
     const prox = {}; folhas.forEach((x) => { const c = proximaFatura(x); if (c) prox[x.nome.replace(/[.#$/\[\]]/g, "_")] = c; });
     // contratos de anos anteriores (2023…) ficam à parte: não entram nos painéis, só servem para encontrar o contrato de uma fatura
-    const antigas = t === "fornecimentos" ? lerMapa(folhas, t, 2020).linhas.filter((x) => x.ano < ANO_INICIO) : [];
+    const antigas = t === "fornecimentos" ? [...lerMapa(folhas, t, 2019).linhas.filter((x) => x.ano < ANO_INICIO), ...lerAntigas(folhas)] : [];
     const reg = { linhas: r.linhas, antigas, folhas: r.folhas, todas: folhas.map((x) => x.nome), prox, ficheiro: f.name.slice(0, 120), carregadoPor: euNome() || quem(), carregadoEm: new Date().toISOString() };
     if (!fb) throw new Error("fb");
     await fb.D.set(fb.D.ref(fb.db, `${COL_MAPAS_DADOS}/${t}`), reg);

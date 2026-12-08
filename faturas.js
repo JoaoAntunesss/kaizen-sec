@@ -99,7 +99,7 @@ export function candidatos(fat, linhas) {
   const refsFat = new Set([...(fat.refs || []), fat.requisicao, fat.compromisso].filter(Boolean));
   return (linhas || [])
     .map((x) => ({ x, s: semelhanca(fat.fornecedor, x.adj) }))
-    .filter((c) => c.s >= 0.34 && c.x.est !== "canc" && !(c.x.est === "conc" && !(c.x.porFat > 0)))
+    .filter((c) => c.s >= 0.34 && c.x.est !== "canc")
     .map((c) => {
       const x = c.x; let p = c.s * 10, certo = false;
       // o que a fatura diz sobre o contrato
@@ -119,6 +119,8 @@ export function candidatos(fat, linhas) {
       p += Math.min(3, ws.filter((w) => corpo.includes(w)).length * 0.5);
       return { ...c, p, certo };
     })
+    // concluídos sem valor por faturar só ficam se a fatura os indicar
+    .filter((c) => c.certo || !(c.x.est === "conc" && !(c.x.porFat > 0)))
     .sort((a, b) => b.p - a.p)
     .map((c) => ({ ...c.x, _p: c.p, _certo: c.certo }));
 }

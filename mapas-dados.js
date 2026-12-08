@@ -98,6 +98,42 @@ export function lerMapa(folhas, tipo = tipoMapa(folhas), desde = ANO_INICIO) {
   return { tipo, linhas, folhas: usadas };
 }
 
+// Folha «anterior a 2024» do mapa de Fornecimentos: contratos de 2019 a 2023, com outro cabeçalho e o ano em cada linha.
+// Só serve para a ferramenta das faturas encontrar contratos antigos (não entra nos painéis).
+const COLS_ANTIGAS = {
+  anoAdj: /^ano da adjudicacao/, edoc: /^edoc$/, div: /^divisao/, des: /^designacao/, gestor: /^gestor/, adj: /^adjudicatario/,
+  comp: /^compromisso/, rec: /^rec/, cEsc: /contrato escrito/, dCont: /data da contratualizacao/, valor: /valor da adjudicacao s/,
+  prazo: /^prazo/, ini: /data inicio/, concl: /data fim/, ponto: /ponto de situacao/,
+};
+export function lerAntigas(folhas) {
+  const linhas = [];
+  for (const f of folhas) {
+    if (!/anterior/i.test(f.nome)) continue;
+    const h = f.rows.findIndex((r) => r.some((c) => /^designacao$/.test(norm(c)))); if (h < 0) continue;
+    const cab = f.rows[h].map(norm), idx = {};
+    for (const [k, rx] of Object.entries(COLS_ANTIGAS)) { const i = cab.findIndex((c, j) => c && rx.test(c) && !Object.values(idx).includes(j)); if (i >= 0) idx[k] = i; }
+    const fc = cab.map((c, j) => (/^edoc ?da fatura ?\d*$/.test(c) ? j : -1)).filter((j) => j >= 0);
+    for (const r of f.rows.slice(h + 1)) {
+      const des = (r[idx.des] || "").trim(); if (!des || /^total/i.test(des)) continue;
+      const ano = +String(r[idx.anoAdj] || "").match(/20\d\d/)?.[0] || 0;
+      const o = { ano: ano || "anterior a 2024" };
+      for (const [k, i] of Object.entries(idx)) {
+        if (k === "anoAdj") continue;
+        const v = r[i];
+        if (DATAS.has(k)) { const d = data(v); if (d) o[k] = d; }
+        else if (k === "valor" || k === "prazo") { const x = numero(v); if (x !== null) o[k] = Math.round(x * 100) / 100; }
+        else { const t = String(v || "").replace(/\s+/g, " ").trim(); if (t && t !== "-") o[k] = t.slice(0, 300); }
+      }
+      o._f = f.nome.trim(); if (r.n) o._r = r.n;
+      const livre = fc.find((j) => !String(r[j] || "").trim());
+      if (fc.length) o._fc = letraCol(livre ?? fc[fc.length - 1]);
+      const p = estadoCod(o.ponto); o.est = p === "outro" ? "" : p;
+      linhas.push(o);
+    }
+  }
+  return linhas;
+}
+
 // Folhas próprias de faturação («Carpeneu - 2026»): as colunas «fatura 1…12» são uma grelha preenchida linha a linha.
 // Devolve a primeira célula vazia dessa grelha (onde vai a próxima fatura), ou "".
 export function proximaFatura(folha) {

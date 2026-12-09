@@ -71,8 +71,10 @@ export function lerFatura(texto) {
     if (vs.length) f.total = Math.max(...vs);
   }
   // requisição: «Requisição: 830/2026» ou, em tabela, o valor na linha a seguir ao cabeçalho («830_2026», «830 2026»)
-  const mr = t.match(/requisi[cç][aã]o\s*(?:n\.?\s*[º°o]?)?\s*[:.]?\s*(\d+)\s*[_/\-]\s*(20\d{2})\b/i);
+  // REC / requisição: «Requisição: 830/2026», «REC n.º 528/2026», «Req. 528-2026», «V/ Requisição Externa 528/2026», «Nota de encomenda 528/2026»
+  const mr = t.match(/(?:\brec\b|\breq\b\.?|requisi[cç][aã]o(?:\s+externa)?|nota\s+de\s+encomenda|encomenda)\s*(?:n\.?\s*[º°o]?\.?)?\s*[:.]?\s*(\d{1,6})\s*[_/\-]\s*(20\d{2})\b/i);
   if (mr) f.requisicao = `${+mr[1]}/${mr[2]}`;
+  else { const m1 = t.match(/(?:\brec\b|\breq\b\.?|requisi[cç][aã]o(?:\s+externa)?)\s*(?:n\.?\s*[º°o]?\.?)?\s*[:.]?\s*(\d{1,6})\b(?!\s*[_/\-.,]\s*\d)/i); if (m1) f.recNum = String(+m1[1]); }
   for (let i = 0; i < linhas.length - 1 && !f.requisicao; i++) {
     if (!/requisi[cç][aã]o/i.test(linhas[i])) continue;
     const prox = linhas[i + 1].replace(/\d{1,2}[-/.]?\d{2}[-/.]\d{4}/g, " ").replace(/\b\d{9}\b/g, " ");
@@ -144,15 +146,21 @@ const maisDias = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).to
 export function candidatos(fat, linhas) {
   const dFat = iso(fat.data);
   const refsFat = new Set([...(fat.refs || []), fat.requisicao, fat.compromisso].filter(Boolean));
+  // REC ou compromisso escritos só com o número («Compromisso 2150», «REC 528»): compara o número com o do mapa
+  const soNum = [fat.recNum, /^\d+$/.test(fat.compromisso || "") ? fat.compromisso : ""].filter(Boolean);
+  const numDe = (v) => refsDe(v).map((r) => r.split("/")[0]);
+  // procura sempre por empresa OU pela REC OU pelo compromisso (ou processo) que a fatura indica
+  const refsBatem = (x) => [...refsDe(x.rec), ...refsDe(x.comp), ...refsDe(x.nproc), ...refsDe(x.edoc)].some((r) => refsFat.has(r)) || (soNum.length && [...numDe(x.rec), ...numDe(x.comp)].some((n) => soNum.includes(n)));
   return (linhas || [])
     .map((x) => ({ x, s: semelhanca(fat.fornecedor, x.adj) }))
-    .filter((c) => (c.s >= 0.34 || (refsFat.size && [...refsDe(c.x.rec), ...refsDe(c.x.comp), ...refsDe(c.x.nproc)].some((r) => refsFat.has(r)))) && c.x.est !== "canc")
+    .filter((c) => (c.s >= 0.34 || refsBatem(c.x)) && c.x.est !== "canc")
     .map((c) => {
       const x = c.x; let p = (c.s >= 0.6 ? 0.8 : c.s) * 10, certo = false; // a mesma empresa escrita de outra forma não deve decidir o contrato
       // o que a fatura diz sobre o contrato
       if (x.rec && fat.requisicao && String(x.rec).replace(/\s/g, "") === fat.requisicao) { p += 25; certo = true; }
       const refsX = [...refsDe(x.rec), ...refsDe(x.comp), ...refsDe(x.nproc), ...refsDe(x.edoc)];
       if (refsX.some((r) => refsFat.has(r))) { p += 20; certo = true; }
+      else if (soNum.length && [...numDe(x.rec), ...numDe(x.comp)].some((n) => soNum.includes(n))) { p += c.s >= 0.34 ? 15 : 8; if (c.s >= 0.34) certo = true; }
       if (x.comp && fat.compromisso && String(x.comp).replace(/\s/g, "") === fat.compromisso) { p += 25; certo = true; }
       if ((fat.matriculas || []).some((m) => norm(x.des).toUpperCase().includes(m))) p += 6;
       // dinheiro: um contrato sem valor por faturar suficiente quase nunca é o certo

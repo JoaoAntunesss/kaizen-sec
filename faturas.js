@@ -126,7 +126,10 @@ export function juntarProprias(linhas, proprias) {
     const p = P.get(chaveProc(x.nproc)); if (!p) return x;
     usadas.add(p);
     // folha desalinhada (colunas trocadas): só serve para abrir a folha, os dados ficam os do mapa anual
-    if (semelhanca(p.adj || "", x.adj || "") < 0.34 || !/\d\/20\d\d/.test(p.rec || "")) return { ...x, _propria: p._f, _prox: p._prox };
+    // o mesmo processo pode ter vários adjudicatários (lotes): a folha só é deste contrato se a empresa bater certo (com a da folha ou com o nome da folha)
+    const mesma = semelhanca(p.adj || "", x.adj || "") >= 0.34, peloNome = semelhanca(p._f.replace(/^[\d_\-\s]*IE\s*-?/i, ""), x.adj || "") >= 0.34;
+    if (!mesma && !peloNome) { usadas.delete(p); return x; }
+    if (!mesma || !/\d\/20\d\d/.test(p.rec || "")) return { ...x, _propria: p._f, _prox: p._prox };
     return { ...x, rec: p.rec || x.rec, comp: p.comp || x.comp, edoc: p.edoc || x.edoc, gestor: p.gestor || x.gestor, _propria: p._f, _prox: p._prox, _recMapa: x.rec };
   });
   for (const p of proprias || []) if (!usadas.has(p)) out.push({ ...p, _propria: p._f });

@@ -3,8 +3,8 @@ import { MODELOS_OFICIO, modelosRelevantes } from "./modelos-oficio.js";
 import { CONTACTOS_BASE } from "./contactos-base.js";
 import { MANUAL_BASE, AREAS_MANUAL, procedimentosRelevantes } from "./manual-base.js";
 import { lerValor, valorCompleto, fmtEuros, eurosPorExtenso } from "./extenso.js";
-import { lerMapa, lerAntigas, tipoMapa, indicadores, ESTADOS, ANO_INICIO, procurar, proximaFatura } from "./mapas-dados.js";
-import { lerFatura, candidatos, textoEdoc, avisos as avisosFatura, folhaPropria, linkCelula, nomeProprio } from "./faturas.js";
+import { lerMapa, lerAntigas, lerProprias, tipoMapa, indicadores, ESTADOS, ANO_INICIO, procurar, proximaFatura } from "./mapas-dados.js";
+import { lerFatura, candidatos, textoEdoc, avisos as avisosFatura, folhaPropria, juntarProprias, linkCelula, nomeProprio } from "./faturas.js";
 const COL_EQUIPA = "kaizen_equipa";
 const COL_URGENTES = "kaizen_urgentes";
 const COL_MAPAS = "kaizen_mapas";
@@ -25,7 +25,7 @@ const COL_VAR = ["--s1", "--s2", "--s3", "--s0"];
 const COL_CORES = COL_VAR.map((v) => `var(${v})`);
 const COL_ANTIGA = { "A fazer": "Planeado", "Pendente": "Necessário escalar" };
 const colNorm = (c) => COL_ANTIGA[c] || (COLS.includes(c) ? c : "Planeado");
-const MODELOS_VISAO = ["qwen/qwen3.8-27b", "meta-models/muse-spark-open"];
+const MODELOS_VISAO = ["qwen/qwen3.8-27b", "qwen/qwen3.6-27b", "meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct", "meta-models/muse-spark-open"];
 const EST_PRES = { P: "Presente", F: "Falta", J: "Justificada" };
 
 const $ = (id) => document.getElementById(id);
@@ -584,17 +584,21 @@ function extrairJSON(txt) {
 }
 const semChave = () => !GROQ_API_KEY || GROQ_API_KEY.startsWith("__");
 async function groqVisao(dataUrl, prompt) {
-  const modelo = await escolherModelo();
-  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + GROQ_API_KEY },
-    body: JSON.stringify({ model: modelo, temperature: 0.1, messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: dataUrl } }] }] })
-  });
-  if (!r.ok) throw new Error("groq " + r.status);
+  const prim = await escolherModelo(), lista = [prim, ...MODELOS_VISAO.filter((m) => m !== prim && (!modelosDisp || !modelosDisp.size || modelosDisp.has(m)))];
+  let r = null;
+  for (const modelo of lista) {
+    r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + GROQ_API_KEY },
+      body: JSON.stringify({ model: modelo, temperature: 0.1, messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: dataUrl } }] }] })
+    });
+    if (r.ok || ![400, 404, 413, 422, 503].includes(r.status)) break; // modelo desligado ou sem imagens: tenta o seguinte
+  }
+  if (!r.ok) { let d = ""; try { d = ((await r.json()).error || {}).message || ""; } catch {} throw new Error("groq " + r.status + (d ? " " + d.slice(0, 100) : "")); }
   const j = await r.json();
   return extrairJSON(j.choices?.[0]?.message?.content || "");
 }
-const erroGroq = (e, oQue) => String(e && e.message).includes("429") ? "Muitos pedidos seguidos à IA. Espere um minuto e tente outra vez." : `A leitura da ${oQue} falhou. Tente outra foto ou preencha à mão.`;
+const erroGroq = (e, oQue) => { const m = String((e && e.message) || e); return m.includes("429") ? "Muitos pedidos seguidos à IA. Espere um minuto e tente outra vez." : /groq 401|groq 403/.test(m) ? "A chave da IA (Groq) não é válida ou foi desativada: é preciso pôr uma nova no GitHub (segredo GROQ_API_KEY)." : `A leitura da ${oQue} com IA falhou (${m.slice(0, 90)}). Pode preencher à mão em «Dados lidos da fatura».`; };
 const REGRAS = `Não inventes: palavras ilegíveis ficam [?]. Corrige só erros de ortografia óbvios. Responde APENAS com JSON, sem texto à volta.`;
 const normTarefa = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 function juntarTarefas(novas) {
@@ -2812,7 +2816,8 @@ $("mpFicheiro").addEventListener("change", async (e) => {
     const prox = {}; folhas.forEach((x) => { const c = proximaFatura(x); if (c) prox[x.nome.replace(/[.#$/\[\]]/g, "_")] = c; });
     // contratos de anos anteriores (2023…) ficam à parte: não entram nos painéis, só servem para encontrar o contrato de uma fatura
     const antigas = t === "fornecimentos" ? [...lerMapa(folhas, t, 2019).linhas.filter((x) => x.ano < ANO_INICIO), ...lerAntigas(folhas)] : [];
-    const reg = { linhas: r.linhas, antigas, folhas: r.folhas, todas: folhas.map((x) => x.nome), prox, ficheiro: f.name.slice(0, 120), carregadoPor: euNome() || quem(), carregadoEm: new Date().toISOString() };
+    const proprias = t === "fornecimentos" ? lerProprias(folhas) : [];
+    const reg = { linhas: r.linhas, antigas, proprias, folhas: r.folhas, todas: folhas.map((x) => x.nome), prox, ficheiro: f.name.slice(0, 120), carregadoPor: euNome() || quem(), carregadoEm: new Date().toISOString() };
     if (!fb) throw new Error("fb");
     await fb.D.set(fb.D.ref(fb.db, `${COL_MAPAS_DADOS}/${t}`), reg);
     mp.dados[t] = reg; mp.ano = "";
@@ -3736,12 +3741,20 @@ async function textoDaFatura(f) {
 async function fatLer(f) {
   const st = $("fatStatus"); st.className = "status"; st.textContent = `A ler «${f.name}»…`; $("fatRes").innerHTML = "";
   fatOuvirMapa();
+  let passo = "abrir o ficheiro";
   try {
     const t = await textoDaFatura(f);
+    passo = "interpretar o texto da fatura";
     fat.f = lerFatura(t); fat.f.ficheiro = f.name; fat.i = 0; fat.manual = null; fat.q = ""; fat.pq = "";
-    st.textContent = "";
+    st.textContent = (!fat.f.numero || !fat.f.total) ? "Alguns dados não foram lidos: confira-os em «Dados lidos da fatura» ou use «Ler com IA»." : "";
+    passo = "procurar o contrato no mapa";
     fatDesenhar();
-  } catch (e) { console.warn(e); st.textContent = "Não consegui ler esta fatura. Confirme que é um PDF."; st.className = "status err"; }
+  } catch (e) {
+    console.warn(e);
+    st.textContent = `Falhou ao ${passo} (${String((e && e.message) || e).slice(0, 120)}). Envie esta mensagem ao João.`;
+    st.className = "status err";
+    if (fat.f && passo !== "abrir o ficheiro") { try { $("fatRes").innerHTML = `<div class="fat-texto"><ul>${textoEdoc(fat.f, {}).split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>`; } catch {} }
+  }
 }
 // Plano B: quando a leitura no computador falha, a 1.ª página vai ao Groq (só quando se carrega no botão)
 async function fatLerIA() {
@@ -3769,7 +3782,8 @@ ${REGRAS}`);
 }
 function fatDesenhar() {
   const res = $("fatRes"), f = fat.f; if (!f) return;
-  const linhas = [...((fat.dados && fat.dados.linhas) || []), ...((fat.dados && fat.dados.antigas) || [])];
+  const arr = (v) => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.values(v) : []).filter(Boolean);
+  const linhas = juntarProprias([...arr(fat.dados && fat.dados.linhas), ...arr(fat.dados && fat.dados.antigas)], arr(fat.dados && fat.dados.proprias));
   fat.cands = candidatos(f, linhas);
   if (fat.manual) fat.cands = [{ ...fat.manual, _certo: false, _manual: true }, ...fat.cands.filter((c) => !(c._f === fat.manual._f && c._r === fat.manual._r))];
   const x = fat.cands[fat.i] || {};
@@ -3779,7 +3793,7 @@ function fatDesenhar() {
   const mapa = [...(MAPAS || []), ...(est.mapas || [])].find((m) => /fornecimento|aquisi/i.test(m.nome || ""));
   const propria = folhaPropria(x, (fat.dados && fat.dados.todas) || []);
   const proxs = (fat.dados && fat.dados.prox) || {};
-  const cel = propria ? (proxs[propria.replace(/[.#$/\[\]]/g, "_")] || "A1") : (x._fc && x._r ? `${x._fc}${x._r}` : "");
+  const cel = propria ? (x._prox || proxs[propria.replace(/[.#$/\[\]]/g, "_")] || "A1") : (x._fc && x._r ? `${x._fc}${x._r}` : "");
   const link = mapa && x._f ? linkCelula(mapa.link, propria || x._f, cel || "A1") : "";
   // lista de contratos para escolher (todos, com filtro quando são muitos); o texto e o link do Excel seguem o escolhido
   const nC = fat.cands.length;

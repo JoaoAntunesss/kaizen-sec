@@ -28,6 +28,12 @@ export function data(v) {
   return d.toISOString().slice(0, 10);
 }
 
+// «1976.2024» escrito como número no Excel (1976.2023999999999) → «1976/2024»
+const REFS = new Set(["rec", "comp", "nproc", "cEsc"]);
+function refTexto(t) {
+  const m = String(t).match(/^(\d{1,7})\.(\d+)$/); if (!m) return t;
+  const ano = Math.round(+("0." + m[2]) * 1e4); return ano >= 2000 && ano <= 2099 ? `${+m[1]}/${ano}` : t;
+}
 const letraCol = (i) => { let s = ""; i += 1; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
 const anoFolha = (nome) => { const m = String(nome).trim().match(/^(?:DC\s*)?(20\d\d)$/i); return m ? +m[1] : 0; };
 
@@ -82,7 +88,7 @@ export function lerMapa(folhas, tipo = tipoMapa(folhas), desde = ANO_INICIO) {
         const v = r[i];
         if (DATAS.has(k)) { const d = data(v); if (d) o[k] = d; }
         else if (NUMS.has(k)) { const x = numero(v); if (x !== null) o[k] = Math.round(x * 100) / 100; }
-        else { const t = String(v || "").replace(/\s+/g, " ").trim(); if (t && t !== "-") o[k] = t.slice(0, 300); }
+        else { let t = String(v || "").replace(/\s+/g, " ").trim(); if (REFS.has(k)) t = refTexto(t); if (t && t !== "-") o[k] = t.slice(0, 300); }
       }
       // onde está a linha no Excel, e a primeira coluna «fatura N» vazia (para abrir o mapa na célula certa)
       o._f = f.nome.trim(); if (r.n) o._r = r.n;
@@ -122,7 +128,7 @@ export function lerAntigas(folhas) {
         const v = r[i];
         if (DATAS.has(k)) { const d = data(v); if (d) o[k] = d; }
         else if (k === "valor" || k === "prazo") { const x = numero(v); if (x !== null) o[k] = Math.round(x * 100) / 100; }
-        else { const t = String(v || "").replace(/\s+/g, " ").trim(); if (t && t !== "-") o[k] = t.slice(0, 300); }
+        else { let t = String(v || "").replace(/\s+/g, " ").trim(); if (REFS.has(k)) t = refTexto(t); if (t && t !== "-") o[k] = t.slice(0, 300); }
       }
       o._f = f.nome.trim(); if (r.n) o._r = r.n;
       const livre = fc.find((j) => !String(r[j] || "").trim());
@@ -133,6 +139,35 @@ export function lerAntigas(folhas) {
     }
   }
   return linhas;
+}
+
+// Folhas próprias de um contrato com muitas faturas («00646_24IE - SPARK OFF», «Carpeneu - 2026», «01126_23IE - EDP Comercial»).
+// Cada uma tem o cabeçalho do mapa e o contrato na 1.ª linha; a REC/compromisso em vigor é a última preenchida (renova-se cada ano).
+export function lerProprias(folhas) {
+  const mapa = COLS.fornecimentos, out = [];
+  for (const f of folhas) {
+    const nome = f.nome.trim();
+    if (anoFolha(nome) || /anterior|^tabela|filtro/i.test(nome)) continue;
+    const h = f.rows.findIndex((r) => r.some((c) => /^designacao$/.test(norm(c)))); if (h < 0 || h > 15) continue;
+    const cab = f.rows[h].map(norm), idx = {};
+    for (const [k, rx] of Object.entries(mapa)) { const i = cab.findIndex((c, j) => c && rx.test(c) && !Object.values(idx).includes(j)); if (i >= 0) idx[k] = i; }
+    if (idx.des == null) continue;
+    const dados = f.rows.slice(h + 1).filter((r) => r.some((c) => String(c || "").trim()));
+    if (!dados.length) continue;
+    const o = { ano: "", propria: true, _f: nome };
+    const ultimo = (k) => { for (let i = dados.length - 1; i >= 0; i--) { const t = String(dados[i][idx[k]] || "").replace(/\s+/g, " ").trim(); if (t && t !== "-" && !/^idem$/i.test(t)) return t; } return ""; };
+    for (const [k, i] of Object.entries(idx)) {
+      const v = (["rec", "comp", "edoc", "gestor", "ponto", "estado"].includes(k) ? ultimo(k) : dados[0][i]);
+      if (DATAS.has(k)) { const d = data(v); if (d) o[k] = d; }
+      else if (NUMS.has(k)) { const x = numero(v); if (x !== null) o[k] = Math.round(x * 100) / 100; }
+      else { let t = String(v || "").replace(/\s+/g, " ").trim(); if (REFS.has(k)) t = refTexto(t); if (t && t !== "-" && !/^idem$/i.test(t)) o[k] = t.slice(0, 300); }
+    }
+    const a = String(o.nproc || nome).match(/\/(\d{2})\s*IE|_(\d{2})\s*IE|20(\d{2})/i); if (a) o.ano = 2000 + +(a[1] || a[2] || a[3]);
+    o.est = estadoCod(o.estado) || "exec"; if (o.est === "outro") o.est = "exec";
+    o._prox = proximaFatura(f);
+    if (o.des || o.adj) out.push(o);
+  }
+  return out;
 }
 
 // Folhas próprias de faturação («Carpeneu - 2026»): as colunas «fatura 1…12» são uma grelha preenchida linha a linha.

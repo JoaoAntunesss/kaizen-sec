@@ -36,9 +36,11 @@ export function lerFatura(texto) {
   // data: na linha a seguir ao cabeçalho que começa por «Data» (o OCR às vezes perde um traço: «2611-2026»);
   // senão «Data …: dd-mm-aaaa»; senão a primeira data do documento
   const RXD = /(\d{1,2})[-/.]?(\d{2})[-/.](\d{4})|(\d{4})-(\d{2})-(\d{2})/;
-  const dd = (m) => m ? (m[4] ? `${m[6]}/${m[5]}/${m[4]}` : `${m[1].padStart(2, "0")}/${m[2]}/${m[3]}`) : "";
-  for (let i = 0; i < linhas.length - 1 && !f.data; i++) {
-    if (/^[^a-z0-9]*data\b/i.test(linhas[i]) && !/vencimento/i.test(linhas[i].split(/\s+/)[0])) f.data = dd(linhas[i + 1].match(RXD));
+  const dd = (m) => { if (!m) return ""; const [d, mm] = m[4] ? [+m[6], +m[5]] : [+m[1], +m[2]]; if (d < 1 || d > 31 || mm < 1 || mm > 12) return ""; return m[4] ? `${m[6]}/${m[5]}/${m[4]}` : `${m[1].padStart(2, "0")}/${m[2]}/${m[3]}`; };
+  const RXD2 = /(?<![\d/])(\d{1,2})[-/.]?(\d{2})[-/.](\d{4})(?!\d)|(\d{4})-(\d{2})-(\d{2})/;
+  for (let i = 0; i < linhas.length && !f.data; i++) {
+    if (!/^[^a-z0-9]*data\b/i.test(linhas[i]) || /vencimento|limite/i.test(linhas[i].split(/\s+/).slice(0, 2).join(" "))) continue;
+    f.data = dd(linhas[i].replace(/^[^a-z0-9]*data[^\d]*/i, "").match(RXD2)) || (i + 1 < linhas.length ? dd(linhas[i + 1].match(RXD2)) : "");
   }
   if (!f.data) { const md = t.match(/data(?:\s+(?:de\s+)?emiss[aã]o|\s+do\s+documento)?\s*[:.]?\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{4}-\d{2}-\d{2})/i) || t.match(/(\d{1,2}[-/.]\d{1,2}[-/.]\d{4})/); if (md) f.data = dataPt(md[1]); }
   // total: «Total (EURO)», «Total a pagar», «Total do documento», «Total geral»; senão o maior valor com «Total»
@@ -49,7 +51,7 @@ export function lerFatura(texto) {
     if (vs.length) f.total = Math.max(...vs);
   }
   // requisição: «Requisição: 830/2026» ou, em tabela, o valor na linha a seguir ao cabeçalho («830_2026», «830 2026»)
-  const mr = t.match(/requisi[cç][aã]o\s*(?:n\.?\s*[º°o]?)?\s*[:.]\s*(\d+)\s*[_/\-]\s*(\d{4})/i);
+  const mr = t.match(/requisi[cç][aã]o\s*(?:n\.?\s*[º°o]?)?\s*[:.]?\s*(\d+)\s*[_/\-]\s*(20\d{2})\b/i);
   if (mr) f.requisicao = `${+mr[1]}/${mr[2]}`;
   for (let i = 0; i < linhas.length - 1 && !f.requisicao; i++) {
     if (!/requisi[cç][aã]o/i.test(linhas[i])) continue;
@@ -75,8 +77,33 @@ export function semelhanca(fornecedor, adj) {
   const p = palavras(fornecedor), q = palavras(adj);
   if (!p.length || !q.length) return 0;
   let s = 0; for (const w of p) if (q.some((x) => parecida(w, x))) s++;
-  if (p[0] && q[0] && parecida(p[0], q[0])) s += 1; // a primeira palavra (a marca) pesa mais
-  return s / (p.length + 1);
+  // a marca pesa mais; «SPARKOFF» = «SPARK OFF» = «Spark-Off»
+  const junta = (l) => [l[0] || "", (l[0] || "") + (l[1] || "")];
+  const [p1, p2] = junta(p), [q1, q2] = junta(q);
+  if (parecida(p1, q1) || parecida(p2, q1) || parecida(p1, q2) || parecida(p2, q2)) s += 1;
+  else if (p1.length >= 4 && q1.length >= 4 && (p2.startsWith(q2) || q2.startsWith(p2))) s += 1;
+  const r = s / (p.length + 1);
+  // «Spark Off» (só a marca) contra o nome completo da fatura
+  return (parecida(p2, q2) || parecida(p1, q2) || parecida(p2, q1)) && q.length <= 2 ? Math.max(r, 0.6) : r;
+}
+
+// Processo «00646/24IE», folha «00646_24IE - SPARK OFF» → «646/24»
+export const chaveProc = (v) => { const m = String(v || "").match(/(\d{2,6})\s*[_/\-]\s*(\d{2})(?!\d)\s*IE?/i) || String(v || "").match(/(\d{2,6})\s*[_/]\s*(\d{2})(?!\d)/); return m ? `${+m[1]}/${m[2]}` : ""; };
+
+// Junta as folhas próprias ao contrato do mapa anual (mesmo processo): a REC, o compromisso e o eDoc em vigor vêm da folha própria.
+// As folhas próprias sem contrato nas folhas anuais entram como contratos.
+export function juntarProprias(linhas, proprias) {
+  const P = new Map(); for (const p of proprias || []) { const k = chaveProc(p.nproc) || chaveProc(p._f); if (k) P.set(k, p); }
+  const usadas = new Set();
+  const out = (linhas || []).filter(Boolean).map((x) => {
+    const p = P.get(chaveProc(x.nproc)); if (!p) return x;
+    usadas.add(p);
+    // folha desalinhada (colunas trocadas): só serve para abrir a folha, os dados ficam os do mapa anual
+    if (semelhanca(p.adj || "", x.adj || "") < 0.34 || !/\d\/20\d\d/.test(p.rec || "")) return { ...x, _propria: p._f, _prox: p._prox };
+    return { ...x, rec: p.rec || x.rec, comp: p.comp || x.comp, edoc: p.edoc || x.edoc, gestor: p.gestor || x.gestor, _propria: p._f, _prox: p._prox, _recMapa: x.rec };
+  });
+  for (const p of proprias || []) if (!usadas.has(p)) out.push({ ...p, _propria: p._f });
+  return out;
 }
 
 // «EDOC/2023/1234», «1234/2023», «Proc. 45/2024» → ["1234/2023"]; «1234» → ["1234"]
@@ -101,7 +128,7 @@ export function candidatos(fat, linhas) {
     .map((x) => ({ x, s: semelhanca(fat.fornecedor, x.adj) }))
     .filter((c) => c.s >= 0.34 && c.x.est !== "canc")
     .map((c) => {
-      const x = c.x; let p = c.s * 10, certo = false;
+      const x = c.x; let p = (c.s >= 0.6 ? 0.8 : c.s) * 10, certo = false; // a mesma empresa escrita de outra forma não deve decidir o contrato
       // o que a fatura diz sobre o contrato
       if (x.rec && fat.requisicao && String(x.rec).replace(/\s/g, "") === fat.requisicao) { p += 25; certo = true; }
       const refsX = [...refsDe(x.rec), ...refsDe(x.comp), ...refsDe(x.nproc), ...refsDe(x.edoc)];
@@ -116,7 +143,7 @@ export function candidatos(fat, linhas) {
       if (dFat && ini && dFat >= ini && (!x.concl || dFat <= maisDias(x.concl, 120))) p += 2;
       if (x.est === "exec") p += 1;
       const corpo = norm(fat.texto || ""), ws = palavras(x.des).filter((w) => w.length >= 5);
-      p += Math.min(3, ws.filter((w) => corpo.includes(w)).length * 0.5);
+      p += Math.min(6, ws.filter((w) => corpo.includes(w)).length * 1.2);
       return { ...c, p, certo };
     })
     // concluídos sem valor por faturar só ficam se a fatura os indicar
@@ -152,6 +179,8 @@ export function avisos(fat, x, cands = []) {
 
 // Folha própria de faturação («Carpeneu - 2026») quando o ponto de situação diz que as faturas vão noutra folha.
 export function folhaPropria(x, nomes) {
+  if (x._propria) return x._propria;
+  const k = chaveProc(x.nproc); if (k) { const n = (nomes || []).find((n) => chaveProc(n) === k); if (n) return n; }
   if (!/folha/i.test(x.ponto || "")) return "";
   const marca = palavras(x.adj)[0] || "";
   const ano = String(x.ano || "");

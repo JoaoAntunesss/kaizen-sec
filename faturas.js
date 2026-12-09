@@ -45,15 +45,23 @@ export function lerFatura(texto) {
   const RXD = /(\d{1,2})[-/.]?(\d{2})[-/.](\d{4})|(\d{4})-(\d{2})-(\d{2})/;
   const dd = (m) => { if (!m) return ""; const [d, mm] = m[4] ? [+m[6], +m[5]] : [+m[1], +m[2]]; if (d < 1 || d > 31 || mm < 1 || mm > 12) return ""; return m[4] ? `${m[6]}/${m[5]}/${m[4]}` : `${m[1].padStart(2, "0")}/${m[2]}/${m[3]}`; };
   const RXD2 = /(?<![\d/])(\d{1,2})[-/.]?(\d{2})[-/.](\d{4})(?!\d)|(\d{4})-(\d{2})-(\d{2})/;
+  // DATA: sempre a de emissão da fatura (nunca a de vencimento, limite, entrega ou pagamento)
+  const NAO_EMISSAO = /venc|limite|entrega|pagamento|validade|servi[cç]o|per[ií]odo|in[ií]cio|fim|carga|descarga|contrato/i;
+  // 1) dita expressamente: «Data de emissão», «Data do documento», «Emitida em»
+  const me = t.match(/(?:data\s+(?:de\s+)?emiss[aã]o|data\s+(?:do\s+)?doc(?:umento|\.)?|data\s+da\s+fatura|emitid[ao](?:\s+em)?)\s*[:.]?\s*\n?\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{4}-\d{2}-\d{2})/i);
+  if (me) f.data = dataPt(me[1]);
+  // 2) cabeçalho «Data» simples (na mesma linha ou na de baixo), desde que não seja vencimento & c.
   for (let i = 0; i < linhas.length && !f.data; i++) {
-    if (!/^[^a-z0-9]*data\b/i.test(linhas[i]) || /vencimento|limite/i.test(linhas[i].split(/\s+/).slice(0, 3).join(" ") + " " + (linhas[i + 1] || "").split(/\s+/)[0])) continue;
+    if (!/^[^a-z0-9]*data\b/i.test(linhas[i]) || NAO_EMISSAO.test(linhas[i].split(/\s+/).slice(0, 4).join(" ") + " " + (linhas[i + 1] || "").split(/\s+/)[0])) continue;
     f.data = dd(linhas[i].replace(/^[^a-z0-9]*data[^\d]*/i, "").match(RXD2)) || (i + 1 < linhas.length ? dd(linhas[i + 1].match(RXD2)) : "");
   }
-  if (!f.data) { const md = t.match(/data(?:\s+(?:de\s+)?emiss[aã]o|\s+do\s+documento)?\s*[:.]?\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{4}-\d{2}-\d{2})/i); if (md) f.data = dataPt(md[1]); }
-  // sem «Data:» clara: a data de emissão é a mais antiga do documento (o vencimento vem depois)
+  // 3) sem indicação: a data mais antiga do documento que não esteja junto de «vencimento», «limite»… (contratos antigos de anos atrás não contam)
   if (!f.data) {
-    const ds = [...t.matchAll(/(?<![\d/.-])(\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}-\d{2}-\d{2})(?![\d/.-])/g)].map((m) => dataPt(m[1])).filter((d) => { const [a, b] = d.split("/").map(Number); return a >= 1 && a <= 31 && b >= 1 && b <= 12; });
-    if (ds.length) f.data = ds.sort((a, b) => a.split("/").reverse().join("").localeCompare(b.split("/").reverse().join("")))[0];
+    const ds = [...t.matchAll(/(?<![\d/.-])(\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}-\d{2}-\d{2})(?![\d/.-])/g)]
+      .filter((m) => { const antes = t.slice(Math.max(0, m.index - 40), m.index); return !NAO_EMISSAO.test(antes.slice(antes.lastIndexOf("\n") + 1)); })
+      .map((m) => dataPt(m[1])).filter((d) => { const [a, b] = d.split("/").map(Number); return a >= 1 && a <= 31 && b >= 1 && b <= 12; })
+      .map((d) => d.split("/").reverse().join("-")).sort();
+    if (ds.length) { const ult = ds[ds.length - 1], lim = new Date(Date.parse(ult + "T00:00:00Z") - 150 * 864e5).toISOString().slice(0, 10); const d = ds.find((x) => x >= lim) || ds[0]; f.data = d.split("-").reverse().join("/"); }
   }
   // total: «Total (EURO)», «Total a pagar», «Total do documento», «Total geral»; senão o maior valor com «Total»
   const mt = t.match(/total\s*(?:\(\s*eur[o]?\s*\)|a\s+pagar|do\s+documento|geral|€)[^\d\n]*\n?[^\d\n]*([\d.\s ]*\d,\d{2}|\d+\.\d{2})/i);

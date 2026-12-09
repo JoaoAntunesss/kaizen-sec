@@ -1547,7 +1547,116 @@ desenharChk();
 /* ---------------- Recados (post-its à direita do Trabalho diário) ---------------- */
 const isoMais = (dias) => { const d = new Date(); d.setDate(d.getDate() + dias); return d.toISOString().slice(0, 10); };
 function ehMsg(t, erro) { $("ehStatus").textContent = t; $("ehStatus").className = "status" + (erro ? " err" : ""); }
+
+/* ---------------- Trabalhador(a) da semana (votação da equipa) ----------------
+   Cada pessoa vota uma vez por semana (pode mudar até domingo) num(a) colega, com uma alcunha e um motivo opcional.
+   A chefia vota mas não entra na votação. O resultado é o da semana anterior e muda à segunda-feira.
+   As distinções extra (Relâmpago, Madrugador(a), Resgate) saem dos Edocs tratados nessa semana. */
+const COL_VOTOS = "kaizen_votos";
+const ALCUNHAS = [
+  ["Destruidor de eDocs", "Destruidora de eDocs"], ["Máquina de arquivar", "Máquina de arquivar"], ["Terror das pendências", "Terror das pendências"],
+  ["Rei do ofício", "Rainha do ofício"], ["Salva-vidas da Secretaria", "Salva-vidas da Secretaria"], ["Ninja do eDoc", "Ninja do eDoc"],
+  ["Lenda do arquivo", "Lenda do arquivo"], ["Exterminador de prazos", "Exterminadora de prazos"], ["Mestre da paciência", "Mestra da paciência"], ["Colega 5 estrelas", "Colega 5 estrelas"]
+];
+const FEMININOS = new Set(["ines", "isabel", "raquel", "beatriz", "carmen", "rute", "ruth", "lurdes", "merces", "luz", "ester", "miriam", "lilian", "noemi"]);
+const eFem = (nome) => { const p = String(nome || "").trim().split(/\s+/)[0].normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); return FEMININOS.has(p) || /a$/.test(p); };
+const alcunhaDe = (i, nome) => { const a = ALCUNHAS[i]; return a ? a[eFem(nome) ? 1 : 0] : ""; };
+const FRASES_MESTRE = [
+  (n, v) => `${v === 1 ? "Um voto" : `${v} votos`}! Nem o arquivo morto aguenta este ritmo.`,
+  (n) => `${n.split(" ")[0]}, a Secretaria agradece. Eu também, que fico com menos trabalho.`,
+  (n) => `Dizem que os eDocs fogem quando ouvem o nome ${n.split(" ")[0]}.`,
+  () => "Medalha merecida. Agora não te habitues: para a semana há mais.",
+  (n) => `Kaizen é isto: melhorar um bocadinho todos os dias. ${n.split(" ")[0]} melhorou um bocadão.`,
+  () => "Se houvesse Óscares para a Secretaria, já tinhas a estatueta."
+];
+const segunda = (d = new Date()) => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+const semanaAnt = () => { const d = new Date(segunda() + "T12:00:00"); d.setDate(d.getDate() - 7); return segunda(d); };
+const fimSemana = (seg) => { const d = new Date(seg + "T12:00:00"); d.setDate(d.getDate() + 4); return d.toISOString().slice(0, 10); };
+const textoSemana = (seg) => { const a = new Date(seg + "T12:00:00"), b = new Date(fimSemana(seg) + "T12:00:00"), m = (d) => d.toLocaleDateString("pt-PT", { month: "long" }); return a.getMonth() === b.getMonth() ? `${a.getDate()} a ${b.getDate()} de ${m(b)}` : `${a.getDate()} de ${m(a)} a ${b.getDate()} de ${m(b)}`; };
+est.votos = {};
+let tdsAberto = false;
+function ouvirVotos() {
+  if (!fb || ouvirVotos.feito) return; ouvirVotos.feito = true;
+  fb.D.onValue(fb.D.query(fb.D.ref(fb.db, COL_VOTOS), fb.D.orderByKey(), fb.D.startAt(semanaAnt())), (snap) => { est.votos = snap.val() || {}; desenharTds(); }, () => {});
+}
+const votaveis = () => EQUIPA.map((p) => p.nome).filter((n) => n && n !== QUEM_ASSINA);
+function distincoes(seg) {
+  const fim = fimSemana(seg) + "T23:59", trat = est.urgentes.filter((u) => u.tratado && u.tratadoPor && u.tratadoPor !== QUEM_ASSINA && u.tratadoEm >= seg && u.tratadoEm <= fim && votaveis().includes(u.tratadoPor));
+  if (!trat.length) return [];
+  const out = [], por = {};
+  trat.forEach((u) => { (por[u.tratadoPor] = por[u.tratadoPor] || []).push(u); });
+  const horas = (u) => (Date.parse(u.tratadoEm) - Date.parse(u.criadoEm)) / 36e5;
+  const media = Object.entries(por).filter(([, l]) => l.length >= 2).map(([n, l]) => [n, l.reduce((a, u) => a + Math.max(0, horas(u)), 0) / l.length]).sort((a, b) => a[1] - b[1])[0];
+  if (media) out.push({ ic: "raio", t: "Relâmpago", n: media[0], d: media[1] < 24 ? `tratou em ${Math.max(1, Math.round(media[1]))} h, em média` : `tratou em ${(media[1] / 24).toFixed(1).replace(".", ",")} dias, em média` });
+  const hm = (u) => { const d = new Date(u.tratadoEm); return d.getHours() * 60 + d.getMinutes(); };
+  const cedo = trat.filter((u) => hm(u) >= 6 * 60).sort((a, b) => hm(a) - hm(b))[0];
+  if (cedo) { const d = new Date(cedo.tratadoEm); out.push({ ic: "sol", t: eFem(cedo.tratadoPor) ? "Madrugadora" : "Madrugador", n: cedo.tratadoPor, d: `eDoc tratado às ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}` }); }
+  const velho = trat.slice().sort((a, b) => horas(b) - horas(a))[0];
+  if (velho && horas(velho) >= 48) out.push({ ic: "escudo", t: "Resgate da semana", n: velho.tratadoPor, d: `salvou um eDoc parado há ${Math.round(horas(velho) / 24)} dias` });
+  return out;
+}
+const ICONES = {
+  raio: '<path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="currentColor"/>',
+  sol: '<circle cx="12" cy="13" r="5" fill="currentColor"/><path d="M12 2v4M4.9 5.9l2.8 2.8M2 13h4M19.1 5.9l-2.8 2.8M22 13h-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  escudo: '<path d="M12 2 3 6v6c0 5 4 9 9 10 5-1 9-5 9-10V6z" fill="currentColor"/>'
+};
+const medalhaSVG = (txt) => `<svg viewBox="0 0 120 140" width="104" height="122" aria-hidden="true"><defs><radialGradient id="tdsG" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#fff1b8"/><stop offset=".55" stop-color="#e8b84a"/><stop offset="1" stop-color="#b9852a"/></radialGradient></defs><path d="M38 6h18l10 34H48z" fill="#1f4e79"/><path d="M82 6H64L54 40h18z" fill="#2a78d6"/><circle cx="60" cy="82" r="46" fill="url(#tdsG)" stroke="#a8781c" stroke-width="3"/><circle cx="60" cy="82" r="36" fill="none" stroke="#fff3c4" stroke-opacity=".55" stroke-width="2" stroke-dasharray="3 4"/><g fill="#8a6414" opacity=".55"><path d="M24 92c4 12 12 20 22 24-8-8-12-16-13-26z"/><path d="M96 92c-4 12-12 20-22 24 8-8 12-16 13-26z"/></g><text x="60" y="94" text-anchor="middle" font-family="Public Sans,system-ui" font-weight="800" font-size="${txt.length > 2 ? 24 : 30}" fill="#5c420c">${esc(txt)}</text></svg>`;
+function desenharTds() {
+  const el = $("tds"); if (!el) return;
+  if (!est.user) { el.hidden = true; return; }
+  ouvirVotos();
+  el.hidden = false;
+  const ant = semanaAnt(), atual = segunda(), vAnt = Object.values(est.votos[ant] || {}).filter((v) => v && v.em), vAt = est.votos[atual] || {};
+  const uid = est.user.uid, meu = vAt[uid], eu = euNome();
+  // resultado da semana passada
+  const cont = {}; vAnt.forEach((v) => { if (votaveis().includes(v.em)) cont[v.em] = (cont[v.em] || 0) + 1; });
+  const max = Math.max(0, ...Object.values(cont)), venc = Object.keys(cont).filter((n) => cont[n] === max && max > 0).sort();
+  let topo;
+  if (venc.length) {
+    const nomes = venc.join(" e "), dos = vAnt.filter((v) => venc.includes(v.em));
+    const alc = {}; dos.forEach((v) => { if (v.alc != null) alc[v.alc] = (alc[v.alc] || 0) + 1; });
+    const iAlc = Object.keys(alc).sort((a, b) => alc[b] - alc[a])[0], alcunha = venc.length === 1 ? (iAlc != null && ALCUNHAS[iAlc] ? alcunhaDe(+iAlc, venc[0]) : (dos.find((v) => v.alcLivre) || {}).alcLivre || "") : "Empate na Secretaria";
+    const motivos = dos.map((v) => String(v.motivo || "").trim()).filter(Boolean).slice(0, 3);
+    const n = ant.split("-").reduce((a, x) => a + +x, 0), frase = FRASES_MESTRE[n % FRASES_MESTRE.length](venc[0], max);
+    topo = `<div class="tds-main"><div class="tds-medalha">${medalhaSVG(venc.length === 1 ? iniciais(venc[0]) : venc.length + "x")}</div>
+      <div class="tds-txt"><div class="tds-nome">${esc(nomes)}</div>${alcunha ? `<div class="tds-titulo">${esc(alcunha)}</div>` : ""}<div class="tds-num"><b>${max}</b> ${max === 1 ? "voto" : "votos"} da equipa${venc.length > 1 ? " cada" : ""} <span>·</span> <b>${vAnt.length}</b> ${vAnt.length === 1 ? "pessoa votou" : "pessoas votaram"}</div>
+      ${motivos.length ? `<ul class="tds-mot">${motivos.map((m) => `<li>«${esc(m)}»</li>`).join("")}</ul>` : ""}</div>
+      <div class="tds-mestre"><div class="tds-bal">${esc(frase)}</div><img src="icons/mestre-busto.webp" alt="" width="64" height="64"></div></div>`;
+  } else {
+    topo = `<div class="tds-main tds-vazio"><div class="tds-medalha">${medalhaSVG("?")}</div><div class="tds-txt"><div class="tds-nome">A medalha ainda está guardada</div><div class="tds-num">Votem esta semana: na segunda-feira aparece aqui quem a equipa escolheu.</div></div>
+      <div class="tds-mestre"><div class="tds-bal">Eu guardo a medalha até lá. Não a vendo, prometo.</div><img src="icons/mestre-busto.webp" alt="" width="64" height="64"></div></div>`;
+  }
+  const dist = distincoes(ant);
+  const outros = dist.length ? `<div class="tds-outros">${dist.map((d) => `<div class="tds-o"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">${ICONES[d.ic]}</svg><div><small>${esc(d.t)}</small><b>${esc(d.n)}</b><span>${esc(d.d)}</span></div></div>`).join("")}</div>` : "";
+  // votação desta semana
+  const total = votaveis().length + (votaveis().includes(QUEM_ASSINA) ? 0 : 1), nVot = Object.keys(vAt).length;
+  const opcoes = votaveis().filter((n) => n !== eu);
+  const form = `<form class="tds-form" id="tdsForm" ${tdsAberto ? "" : "hidden"} autocomplete="off">
+      <label class="f">Quem merece a medalha desta semana?<select id="tdsEm" required><option value="">Escolher colega…</option>${opcoes.map((n) => `<option ${meu && meu.em === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+      <label class="f">Alcunha<select id="tdsAlc">${ALCUNHAS.map((a, i) => `<option value="${i}" ${meu && meu.alc === i ? "selected" : ""}>${esc(a[0] === a[1] ? a[0] : a[0] + " / " + a[1].split(" ")[0])}</option>`).join("")}</select></label>
+      <label class="f">Porquê? <span class="muted">(opcional, aparece sem o seu nome)</span><input type="text" id="tdsMot" maxlength="90" value="${esc((meu && meu.motivo) || "")}" placeholder="Ex.: despachou os ofícios todos antes do almoço"></label>
+      <div class="tds-acts"><button class="btn primary" type="submit">${meu ? "Mudar o meu voto" : "Votar"}</button><button class="btn ghost" type="button" id="tdsCanc">Cancelar</button></div></form>`;
+  const rod = `<div class="tds-rod"><span>Votação de ${esc(textoSemana(atual))}: <b>${nVot}</b> de ${total} já ${nVot === 1 ? "votou" : "votaram"}.${meu ? ` O seu voto foi em <b>${esc(meu.em)}</b> (só você vê isto).` : ""} O resultado aparece na segunda-feira.</span>
+    <span class="tds-bts">${eu ? `<button class="btn small ${meu ? "ghost" : "primary"}" type="button" id="tdsVotar">${meu ? "Mudar voto" : "Votar"}</button>` : ""}<button class="btn small ghost" type="button" id="tdsComo">Como funciona</button></span></div>
+    <p class="muted small tds-como" id="tdsComoTxt" hidden>Cada pessoa da equipa vota uma vez por semana num(a) colega (não pode votar em si) e escolhe uma alcunha. Pode mudar o voto até domingo. Os votos são anónimos: ninguém vê em quem votou. A chefia vota mas não entra na votação. Na segunda-feira aparece quem teve mais votos na semana anterior, com a alcunha mais escolhida e alguns motivos. As distinções de baixo saem dos Edocs tratados nessa semana.</p>`;
+  el.innerHTML = `<div class="tds-cab"><span class="tds-k">${venc.length && venc.every(eFem) ? "Trabalhadora" : "Trabalhador"} da semana</span><span class="tds-sem">semana de ${esc(textoSemana(ant))}</span></div>${topo}${outros}${form}${rod}<p class="status" id="tdsStatus"></p>`;
+  const f = $("tdsForm");
+  if ($("tdsVotar")) $("tdsVotar").onclick = () => { tdsAberto = true; f.hidden = false; $("tdsEm").focus(); };
+  $("tdsCanc").onclick = () => { tdsAberto = false; f.hidden = true; };
+  $("tdsComo").onclick = () => { $("tdsComoTxt").hidden = !$("tdsComoTxt").hidden; };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const em = $("tdsEm").value; if (!em) return;
+    const st = $("tdsStatus");
+    try {
+      await fb.D.set(fb.D.ref(fb.db, `${COL_VOTOS}/${segunda()}/${uid}`), { em, alc: +$("tdsAlc").value, motivo: $("tdsMot").value.trim().slice(0, 90), em_: new Date().toISOString() });
+      tdsAberto = false; st.textContent = "Voto guardado. Obrigado!"; st.className = "status";
+    } catch { st.textContent = "Não consegui guardar o voto. Tente outra vez."; st.className = "status err"; }
+  };
+}
+
 function desenharEquipaHoje() {
+  desenharTds();
   { const { e, nota } = equipaDeHoje(); const el = $("horHoje");
     if (el) el.innerHTML = e || nota || tempo[hoje()] ? `<span class="muted small">Hoje</span>${tempoHTML(hoje(), false)}${e ? `<span class="hor-chip" style="background:${esc(e.cor)};color:${corTexto(e.cor)}">Equipa ${esc(e.nome)}</span>` : ""}${nota ? `<span class="small">${esc(nota)}</span>` : ""}` : ""; }
   const rec = est.recados.filter((r) => r.texto && (r.ate || "") >= hoje()).sort((a, b) => String(b.criadoEm).localeCompare(String(a.criadoEm)));

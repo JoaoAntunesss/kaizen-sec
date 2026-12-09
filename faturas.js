@@ -61,7 +61,12 @@ export function lerFatura(texto) {
       .filter((m) => { const antes = t.slice(Math.max(0, m.index - 40), m.index); return !NAO_EMISSAO.test(antes.slice(antes.lastIndexOf("\n") + 1)); })
       .map((m) => dataPt(m[1])).filter((d) => { const [a, b] = d.split("/").map(Number); return a >= 1 && a <= 31 && b >= 1 && b <= 12; })
       .map((d) => d.split("/").reverse().join("-")).sort();
-    if (ds.length) { const ult = ds[ds.length - 1], lim = new Date(Date.parse(ult + "T00:00:00Z") - 150 * 864e5).toISOString().slice(0, 10); const d = ds.find((x) => x >= lim) || ds[0]; f.data = d.split("-").reverse().join("/"); }
+    // a data que está na linha do contribuinte do Município (cabeçalho «Contribuinte | Data | …» destes programas) ou escrita aaaa-mm-dd é a de emissão
+    const naLinhaCliente = linhas.filter((l) => l.includes(NIF_CMM)).map((l) => l.match(/(20\d{2}-\d{2}-\d{2}|\d{1,2}[-/.]\d{1,2}[-/.]20\d{2})/)).find(Boolean);
+    const isoDoc = linhas.filter((l) => !NAO_EMISSAO.test(l)).map((l) => l.match(/(?<![\d-])(20\d{2}-\d{2}-\d{2})(?![\d-])/)).find(Boolean);
+    if (naLinhaCliente) f.data = dataPt(naLinhaCliente[1]);
+    else if (isoDoc) f.data = dataPt(isoDoc[1]);
+    else if (ds.length) { const ult = ds[ds.length - 1], lim = new Date(Date.parse(ult + "T00:00:00Z") - 150 * 864e5).toISOString().slice(0, 10); const d = ds.find((x) => x >= lim) || ds[0]; f.data = d.split("-").reverse().join("/"); }
   }
   // total: «Total (EURO)», «Total a pagar», «Total do documento», «Total geral»; senão o maior valor com «Total»
   const mt = t.match(/total\s*(?:\(\s*eur[o]?\s*\)|a\s+pagar|do\s+documento|geral|€)[^\d\n]*\n?[^\d\n]*([\d.\s ]*\d,\d{2}|\d+\.\d{2})/i);

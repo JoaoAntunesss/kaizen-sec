@@ -1086,3 +1086,6 @@ html.neve-pa, html.neve-pa *{cursor:url("data:image/svg+xml,%3Csvg xmlns='http:/
   .mestre-btn{padding:5px;right:12px}.mestre-btn .mestre-lbl{display:none}
   main.wrap{padding-bottom:calc(90px + env(safe-area-inset-bottom))}
 }
+.fat-siva{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 12px;border:1px solid var(--line, rgba(255,255,255,.15));border-radius:10px}
+.fat-siva label{font-size:.85rem;opacity:.8;white-space:nowrap}
+.fat-siva input{width:7.5em;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;background:transparent;border:0;color:inherit;padding:4px 2px}

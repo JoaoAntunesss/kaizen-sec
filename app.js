@@ -3790,6 +3790,9 @@ function fatDesenhar() {
   const av = linhas.length ? (fat.cands.length ? avisosFatura(f, x, fat.cands) : ["Não encontrei este fornecedor no mapa de Fornecimentos. Procure o contrato no mapa ou corrija o nome em «Dados lidos da fatura»."]) : ["O mapa de Fornecimentos ainda não foi carregado: abra Mapas › Fornecimentos › Painel › Carregar Excel."];
   const info = av.filter((a) => /^Para informação/.test(a)), alertas = av.filter((a) => !/^Para informação/.test(a));
   const texto = textoEdoc(f, x);
+  // valor sem IVA para o mapa: a base lida na fatura; se não houver, estimado com IVA a 23 %
+  const semIvaEst = f.semIva == null && f.total != null, semIvaV = f.semIva != null ? f.semIva : f.total != null ? Math.round(f.total / 1.23 * 100) / 100 : null;
+  const fmtSemIva = (v) => v.toFixed(2).replace(".", ",");
   const mapa = [...(MAPAS || []), ...(est.mapas || [])].find((m) => /fornecimento|aquisi/i.test(m.nome || ""));
   const propria = folhaPropria(x, (fat.dados && fat.dados.todas) || []);
   const proxs = (fat.dados && fat.dados.prox) || {};
@@ -3817,6 +3820,7 @@ function fatDesenhar() {
     <div class="fat-acts">
       <button class="btn primary" type="button" id="fatCopiar">Copiar texto</button>
       ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Abrir o mapa em ${esc(propria || x._f)}!${esc(cel)}</a>` : ""}
+      ${semIvaV != null ? `<span class="fat-siva" title="${semIvaEst ? "Não encontrei a base na fatura: calculado com IVA a 23 %. Confirme." : "Base tributável lida na fatura"}"><label for="fatSIva">Sem IVA${semIvaEst ? " (estimado)" : ""}</label><input id="fatSIva" value="${esc(fmtSemIva(semIvaV))}" readonly><button class="btn small" type="button" id="fatSIvaC">Copiar</button></span>` : ""}
       ${!semChave() ? `<button class="btn${(!f.numero || !f.data || f.total == null) ? " primary" : " ghost"}" type="button" id="fatIA" title="Envia a imagem da 1.ª página ao Groq para ler os dados">Ler com IA</button>` : ""}
       <button class="btn ghost" type="button" id="fatOutra">Outra fatura</button>
     </div>
@@ -3828,6 +3832,7 @@ function fatDesenhar() {
         <label>N.º da fatura<input id="fatNum" value="${esc(f.numero)}"></label>
         <label>Data<input id="fatData" value="${esc(f.data)}" placeholder="dd/mm/aaaa"></label>
         <label>Total com IVA (€)<input id="fatTot" value="${f.total != null ? f.total.toFixed(2) : ""}" inputmode="decimal"></label>
+        <label>Valor sem IVA (€)<input id="fatSemIva" value="${f.semIva != null ? f.semIva.toFixed(2) : ""}" inputmode="decimal" placeholder="lido da fatura"></label>
         <label>Requisição<input id="fatReq" value="${esc(f.requisicao)}"></label>
       </div>
       <button class="btn small" type="button" id="fatAtual">Atualizar o texto</button>
@@ -3850,8 +3855,9 @@ function fatDesenhar() {
   }
   $("fatOutra").onclick = () => { fat.f = null; res.innerHTML = ""; $("fatFile").click(); };
   if ($("fatIA")) $("fatIA").onclick = fatLerIA;
+  if ($("fatSIvaC")) $("fatSIvaC").onclick = async () => { try { await navigator.clipboard.writeText($("fatSIva").value); $("fatStatus").textContent = `Valor sem IVA copiado: ${$("fatSIva").value} €`; $("fatStatus").className = "status"; } catch { $("fatSIva").select(); } };
   $("fatAtual").onclick = () => {
-    Object.assign(fat.f, { fornecedor: $("fatForn").value.trim(), numero: $("fatNum").value.trim(), data: $("fatData").value.trim(), requisicao: $("fatReq").value.trim(), total: (() => { const v = parseFloat($("fatTot").value.replace(",", ".")); return Number.isFinite(v) ? v : null; })() });
+    Object.assign(fat.f, { fornecedor: $("fatForn").value.trim(), numero: $("fatNum").value.trim(), data: $("fatData").value.trim(), requisicao: $("fatReq").value.trim(), total: (() => { const v = parseFloat($("fatTot").value.replace(",", ".")); return Number.isFinite(v) ? v : null; })(), semIva: (() => { const v = parseFloat($("fatSemIva").value.replace(",", ".")); return Number.isFinite(v) ? v : null; })() });
     fat.i = 0; fatDesenhar();
   };
   $("fatCopiar").onclick = async () => {

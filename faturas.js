@@ -75,6 +75,28 @@ export function lerFatura(texto) {
     const vs = [...t.matchAll(/total[^\n\d]*([\d.\s]*\d,\d{2})/gi)].map((m) => valor(m[1])).filter((x) => x !== null);
     if (vs.length) f.total = Math.max(...vs);
   }
+  // Base (sem IVA) + IVA = total: procura no documento três valores que batam certo (IVA a 23 %, 13 % ou 6 %).
+  // Muitos programas põem as etiquetas longe dos valores, por isso é a conta que decide qual é o total com IVA e qual é a base.
+  const vals = [...new Set([...t.matchAll(/(?<![\d,.])(\d{1,3}(?:[.\s ]\d{3})*,\d{2}|\d+\.\d{2})(?![\d%])/g)].map((m) => valor(m[1])).filter((v) => v > 0))];
+  const TAXAS = [0.23, 0.13, 0.06], trios = [];
+  for (const b of vals) for (const i of vals) {
+    if (i >= b) continue;
+    const tx = TAXAS.find((r) => Math.abs(b * r - i) <= Math.max(0.02, b * r * 0.002)); if (tx === undefined) continue;
+    const tot = Math.round((b + i) * 100) / 100;
+    if (vals.some((v) => Math.abs(v - tot) <= 0.01)) trios.push({ b, i, tot, tx });
+  }
+  if (trios.length) {
+    const doTotal = trios.filter((x) => f.total != null && Math.abs(x.tot - f.total) <= 0.01);
+    const best = (doTotal.length ? doTotal : trios).sort((a, b) => b.tot - a.tot)[0];
+    f.total = best.tot; f.semIva = best.b; f.iva = best.i;
+  } else {
+    // etiquetas explícitas: «Total s/ IVA», «Base tributável», «Incidência», «Total ilíquido», «Valor líquido»
+    const ms = t.match(/(?:total\s+s\/?\s*iva|sem\s+iva|base\s+(?:tribut[aá]vel|de\s+incid[eê]ncia)|incid[eê]ncia|total\s+il[ií]quido|valor\s+l[ií]quido|total\s+l[ií]quido|total\s+mercadoria)[^\d\n]*\n?[^\d\n]*([\d.\s ]*\d,\d{2}|\d+\.\d{2})/i);
+    const v = ms ? valor(ms[1]) : null;
+    if (v != null && (f.total == null || v <= f.total)) f.semIva = v;
+    // IVA isento (0 %): o total já é sem IVA
+    else if (f.total != null && /isen[tç]|art\.?\s*9\.?º|autoliquida|iva\s*0[,.]?0*\s*%|0,00\s*%\s*iva/i.test(t) && !/23[,.]?0*\s*%|13[,.]?0*\s*%|6[,.]?0*\s*%/.test(t)) f.semIva = f.total;
+  }
   // requisição: «Requisição: 830/2026» ou, em tabela, o valor na linha a seguir ao cabeçalho («830_2026», «830 2026»)
   // REC / requisição: «Requisição: 830/2026», «REC n.º 528/2026», «Req. 528-2026», «V/ Requisição Externa 528/2026», «Nota de encomenda 528/2026»
   const mr = t.match(/(?:\brec\b|\breq\b\.?|requisi[cç][aã]o(?:\s+externa)?|nota\s+de\s+encomenda|encomenda)\s*(?:n\.?\s*[º°o]?\.?)?\s*[:.]?\s*(\d{1,6})\s*[_/\-]\s*(20\d{2})\b/i);

@@ -26,23 +26,35 @@ export function lerFatura(texto) {
   const f = { fornecedor: "", nif: "", numero: "", data: "", total: null, requisicao: "", texto: t.slice(0, 6000) };
   f.matriculas = [...new Set([...t.toUpperCase().matchAll(/\b([A-Z0-9]{2})-([A-Z0-9]{2})-([A-Z0-9]{2})\b/g)].map((m) => m.slice(1).join("-")).filter((m) => /[A-Z]/.test(m) && /\d/.test(m)))];
   // fornecedor: primeira linha com letras, antes de moradas/NIF, que não seja título
-  f.fornecedor = (linhas.find((l) => /[a-z]{3}/i.test(l) && !/^(fatura|factura|original|duplicado|p[aá]gina|exmo|nif|contribuinte|tel|e-?mail|www\.|rua|av\.)/i.test(l)) || "").replace(/\s{2,}.*/, "").slice(0, 80);
+  const LIXO = /^(fatura|factura|original|duplicado|triplicado|p[aá]gina|exmo|nif|contribuinte|cliente|c[oó]digo|descri[cç][aã]o|encomenda|data|vend|sede|condi[cç]|pagamento|moeda|euro|iva|atcud|n[º°o]\b|tel|e-?mail|www\.|rua|av\.|avenida|travessa|largo|lugar|\d)/i;
+  const mun = (l) => /munic[ií]pio|c[aâ]mara municipal/i.test(l);
+  // 1.º a linha com a forma jurídica da empresa («…, LDA», «S.A.», «UNIP.»); senão a primeira linha com letras que não seja cabeçalho
+  const juridica = linhas.find((l) => /\b(lda|limitada|s\.?\s?a\.?|unip\.?|unipessoal|sociedade)\b/i.test(l) && !mun(l) && !LIXO.test(l) && /[a-z]{3}/i.test(l));
+  f.fornecedor = (juridica || linhas.find((l) => /[a-z]{3}/i.test(l) && !mun(l) && !LIXO.test(l)) || "").replace(/\s{2,}.*/, "").slice(0, 80);
+  if (!juridica) { const dom = (t.match(/@([a-z0-9-]+)\.(?:pt|com|eu|net|org)\b/i) || [])[1]; if (dom && !/gmail|hotmail|outlook|sapo|cm-matosinhos/i.test(dom) && !norm(f.fornecedor).replace(/[^a-z0-9]/g, "").includes(dom.toLowerCase().replace(/-/g, ""))) f.fornecedor = dom.toUpperCase() + (f.fornecedor ? " " + f.fornecedor : ""); }
   // NIF do fornecedor: o primeiro que não é o do Município
   const nifs = [...t.matchAll(/\b([125689]\d{8})\b/g)].map((m) => m[1]).filter((n) => n !== NIF_CMM);
   f.nif = nifs[0] || "";
   // número: «Fatura Nº FAO04 FO2604/2954», «Fatura FT 2026/123», «Fatura-Recibo FR A/45»
   const mn = t.match(/fa[c]?tura(?:[- ]recibo)?\s*(?:n\.?\s*[º°o]?|n[uú]mero)?\s*[:.]?\s*((?:[A-Z0-9.\-]+\s+){0,2}[A-Z0-9.\-]*\/\d+)/i);
   if (mn) { const tokens = mn[1].trim().split(/\s+/); f.numero = tokens[tokens.length - 1]; f.numeroCompleto = mn[1].trim(); }
+  // «FT 2026A100/2081», «FR 2026/45», «FS A/12» numa linha à parte (programas de faturação certificados)
+  if (!f.numero) { const ms = t.match(/\b(FT|FR|FS|FA|FAC|FTR)\s+([A-Z0-9.\-]+\/\d+)\b/); if (ms) { f.numero = ms[2]; f.numeroCompleto = `${ms[1]} ${ms[2]}`; } }
   // data: na linha a seguir ao cabeçalho que começa por «Data» (o OCR às vezes perde um traço: «2611-2026»);
   // senão «Data …: dd-mm-aaaa»; senão a primeira data do documento
   const RXD = /(\d{1,2})[-/.]?(\d{2})[-/.](\d{4})|(\d{4})-(\d{2})-(\d{2})/;
   const dd = (m) => { if (!m) return ""; const [d, mm] = m[4] ? [+m[6], +m[5]] : [+m[1], +m[2]]; if (d < 1 || d > 31 || mm < 1 || mm > 12) return ""; return m[4] ? `${m[6]}/${m[5]}/${m[4]}` : `${m[1].padStart(2, "0")}/${m[2]}/${m[3]}`; };
   const RXD2 = /(?<![\d/])(\d{1,2})[-/.]?(\d{2})[-/.](\d{4})(?!\d)|(\d{4})-(\d{2})-(\d{2})/;
   for (let i = 0; i < linhas.length && !f.data; i++) {
-    if (!/^[^a-z0-9]*data\b/i.test(linhas[i]) || /vencimento|limite/i.test(linhas[i].split(/\s+/).slice(0, 2).join(" "))) continue;
+    if (!/^[^a-z0-9]*data\b/i.test(linhas[i]) || /vencimento|limite/i.test(linhas[i].split(/\s+/).slice(0, 3).join(" ") + " " + (linhas[i + 1] || "").split(/\s+/)[0])) continue;
     f.data = dd(linhas[i].replace(/^[^a-z0-9]*data[^\d]*/i, "").match(RXD2)) || (i + 1 < linhas.length ? dd(linhas[i + 1].match(RXD2)) : "");
   }
-  if (!f.data) { const md = t.match(/data(?:\s+(?:de\s+)?emiss[aã]o|\s+do\s+documento)?\s*[:.]?\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{4}-\d{2}-\d{2})/i) || t.match(/(\d{1,2}[-/.]\d{1,2}[-/.]\d{4})/); if (md) f.data = dataPt(md[1]); }
+  if (!f.data) { const md = t.match(/data(?:\s+(?:de\s+)?emiss[aã]o|\s+do\s+documento)?\s*[:.]?\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{4}|\d{4}-\d{2}-\d{2})/i); if (md) f.data = dataPt(md[1]); }
+  // sem «Data:» clara: a data de emissão é a mais antiga do documento (o vencimento vem depois)
+  if (!f.data) {
+    const ds = [...t.matchAll(/(?<![\d/.-])(\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}-\d{2}-\d{2})(?![\d/.-])/g)].map((m) => dataPt(m[1])).filter((d) => { const [a, b] = d.split("/").map(Number); return a >= 1 && a <= 31 && b >= 1 && b <= 12; });
+    if (ds.length) f.data = ds.sort((a, b) => a.split("/").reverse().join("").localeCompare(b.split("/").reverse().join("")))[0];
+  }
   // total: «Total (EURO)», «Total a pagar», «Total do documento», «Total geral»; senão o maior valor com «Total»
   const mt = t.match(/total\s*(?:\(\s*eur[o]?\s*\)|a\s+pagar|do\s+documento|geral|€)[^\d\n]*\n?[^\d\n]*([\d.\s ]*\d,\d{2}|\d+\.\d{2})/i);
   if (mt) f.total = valor(mt[1]);
@@ -126,7 +138,7 @@ export function candidatos(fat, linhas) {
   const refsFat = new Set([...(fat.refs || []), fat.requisicao, fat.compromisso].filter(Boolean));
   return (linhas || [])
     .map((x) => ({ x, s: semelhanca(fat.fornecedor, x.adj) }))
-    .filter((c) => c.s >= 0.34 && c.x.est !== "canc")
+    .filter((c) => (c.s >= 0.34 || (refsFat.size && [...refsDe(c.x.rec), ...refsDe(c.x.comp), ...refsDe(c.x.nproc)].some((r) => refsFat.has(r)))) && c.x.est !== "canc")
     .map((c) => {
       const x = c.x; let p = (c.s >= 0.6 ? 0.8 : c.s) * 10, certo = false; // a mesma empresa escrita de outra forma não deve decidir o contrato
       // o que a fatura diz sobre o contrato

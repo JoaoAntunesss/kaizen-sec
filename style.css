@@ -1116,8 +1116,15 @@ html.neve-pa, html.neve-pa *{cursor:url("data:image/svg+xml,%3Csvg xmlns='http:/
 
 @container (max-width:620px){.tds-main{grid-template-columns:auto 1fr}.tds-mestre{grid-column:1/-1;max-width:none;justify-content:flex-end}.tds-outros{grid-template-columns:1fr}.tds-nome{font-size:21px}.tds-form{grid-template-columns:1fr}.tds-medalha svg{width:84px;height:98px}.tds-rod{flex-direction:column;align-items:flex-start}}
 .tds-mot{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:13.5px;font-style:italic;color:var(--muted)}
-.tds-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end;padding:12px;border-radius:10px;border:1px solid rgba(232,184,74,.35);background:rgba(232,184,74,.06)}
+.tds-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:end;padding:12px;border-radius:10px;border:1px solid rgba(232,184,74,.35);background:rgba(232,184,74,.06)}
 .tds-acts{grid-column:1/-1;display:flex;gap:8px}
 .tds-bts{display:flex;gap:6px}.tds-como{margin:0}
 .tds-vazio .tds-nome{font-size:20px}
 @media (max-width:760px){.tds-form{grid-template-columns:1fr}}
+.tds-desemp{margin-top:6px;font-size:12.5px;color:var(--muted)}
+.tds-placar{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(127,176,224,.05);display:flex;flex-direction:column;gap:6px}
+.tds-pcab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:14px}
+.tds-pl{display:grid;grid-template-columns:minmax(110px,180px) 1fr 2.2em;align-items:center;gap:10px;font-size:14px}
+.tds-pn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tds-pc{text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
+.tds-pb{height:8px;border-radius:6px;background:var(--line);overflow:hidden}.tds-pb i{display:block;height:100%;border-radius:6px;background:#7fb0e0}
+.tds-pl.lider .tds-pb i{background:linear-gradient(90deg,#e8b84a,#f0c766)}.tds-pl.lider .tds-pn{font-weight:700}

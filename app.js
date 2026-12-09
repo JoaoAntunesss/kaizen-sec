@@ -1610,16 +1610,27 @@ function desenharTds() {
   const uid = est.user.uid, meu = vAt[uid], eu = euNome();
   // resultado da semana passada
   const cont = {}; vAnt.forEach((v) => { if (votaveis().includes(v.em)) cont[v.em] = (cont[v.em] || 0) + 1; });
-  const max = Math.max(0, ...Object.values(cont)), venc = Object.keys(cont).filter((n) => cont[n] === max && max > 0).sort();
+  const max = Math.max(0, ...Object.values(cont));
+  let venc = Object.keys(cont).filter((n) => cont[n] === max && max > 0).sort(), desempate = "";
+  // empate: ganha quem tratou mais Edocs nessa semana; se também empatarem, a medalha é partilhada
+  if (venc.length > 1) {
+    const fimAnt = fimSemana(ant) + "T23:59", nTrat = (n) => est.urgentes.filter((u) => u.tratado && u.tratadoPor === n && u.tratadoEm >= ant && u.tratadoEm <= fimAnt).length;
+    const t = venc.map((n) => [n, nTrat(n)]).sort((a, b) => b[1] - a[1]);
+    if (t[0][1] > t[1][1]) { desempate = `Empate a ${max} ${max === 1 ? "voto" : "votos"}: desempatou pelos Edocs tratados nessa semana (${t.filter((x) => venc.includes(x[0])).map((x) => `${x[0].split(" ")[0]} ${x[1]}`).join(", ")}).`; venc = [t[0][0]]; }
+    else desempate = `Empate a ${max} ${max === 1 ? "voto" : "votos"} e também nos Edocs tratados: a medalha é partilhada.`;
+  }
   let topo;
   if (venc.length) {
     const nomes = venc.join(" e "), dos = vAnt.filter((v) => venc.includes(v.em));
-    const alc = {}; dos.forEach((v) => { if (v.alc != null) alc[v.alc] = (alc[v.alc] || 0) + 1; });
-    const iAlc = Object.keys(alc).sort((a, b) => alc[b] - alc[a])[0], alcunha = venc.length === 1 ? (iAlc != null && ALCUNHAS[iAlc] ? alcunhaDe(+iAlc, venc[0]) : (dos.find((v) => v.alcLivre) || {}).alcLivre || "") : "Empate na Secretaria";
+    // alcunha mais votada: das da lista (no género de quem ganhou) ou escrita pelos colegas
+    const alc = {}; dos.forEach((v) => { const k = v.alcLivre ? "t:" + String(v.alcLivre).trim() : v.alc != null && ALCUNHAS[v.alc] ? "i:" + v.alc : ""; if (k && k !== "t:") alc[k] = (alc[k] || 0) + 1; });
+    const kAlc = Object.keys(alc).sort((a, b) => alc[b] - alc[a])[0] || "";
+    const alcunha = venc.length > 1 ? "Empate na Secretaria" : kAlc.startsWith("t:") ? kAlc.slice(2) : kAlc ? alcunhaDe(+kAlc.slice(2), venc[0]) : "";
     const motivos = dos.map((v) => String(v.motivo || "").trim()).filter(Boolean).slice(0, 3);
     const n = ant.split("-").reduce((a, x) => a + +x, 0), frase = FRASES_MESTRE[n % FRASES_MESTRE.length](venc[0], max);
     topo = `<div class="tds-main"><div class="tds-medalha">${medalhaSVG(venc.length === 1 ? iniciais(venc[0]) : venc.length + "x")}</div>
       <div class="tds-txt"><div class="tds-nome">${esc(nomes)}</div>${alcunha ? `<div class="tds-titulo">${esc(alcunha)}</div>` : ""}<div class="tds-num"><b>${max}</b> ${max === 1 ? "voto" : "votos"} da equipa${venc.length > 1 ? " cada" : ""} <span>·</span> <b>${vAnt.length}</b> ${vAnt.length === 1 ? "pessoa votou" : "pessoas votaram"}</div>
+      ${desempate ? `<div class="tds-desemp">${esc(desempate)}</div>` : ""}
       ${motivos.length ? `<ul class="tds-mot">${motivos.map((m) => `<li>«${esc(m)}»</li>`).join("")}</ul>` : ""}</div>
       <div class="tds-mestre"><div class="tds-bal">${esc(frase)}</div><img src="icons/mestre-busto.webp" alt="" width="64" height="64"></div></div>`;
   } else {
@@ -1632,24 +1643,32 @@ function desenharTds() {
   const total = votaveis().length + (votaveis().includes(QUEM_ASSINA) ? 0 : 1), nVot = Object.keys(vAt).length;
   const opcoes = votaveis().filter((n) => n !== eu);
   const form = `<form class="tds-form" id="tdsForm" ${tdsAberto ? "" : "hidden"} autocomplete="off">
-      <label class="f">Quem merece a medalha desta semana?<select id="tdsEm" required><option value="">Escolher colega…</option>${opcoes.map((n) => `<option ${meu && meu.em === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
-      <label class="f">Alcunha<select id="tdsAlc">${ALCUNHAS.map((a, i) => `<option value="${i}" ${meu && meu.alc === i ? "selected" : ""}>${esc(a[0] === a[1] ? a[0] : a[0] + " / " + a[1].split(" ")[0])}</option>`).join("")}</select></label>
-      <label class="f">Porquê? <span class="muted">(opcional, aparece sem o seu nome)</span><input type="text" id="tdsMot" maxlength="90" value="${esc((meu && meu.motivo) || "")}" placeholder="Ex.: despachou os ofícios todos antes do almoço"></label>
+      <label class="f">Quem merece a medalha?<select id="tdsEm" required><option value="">Escolher colega…</option>${opcoes.map((n) => `<option ${meu && meu.em === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+      <label class="f">Alcunha<select id="tdsAlc">${ALCUNHAS.map((a, i) => `<option value="${i}" ${meu && !meu.alcLivre && meu.alc === i ? "selected" : ""}>${esc(a[0] === a[1] ? a[0] : a[0] + " / " + a[1].split(" ")[0])}</option>`).join("")}<option value="livre" ${meu && meu.alcLivre ? "selected" : ""}>Outra: escrever a minha…</option></select></label>
+      <label class="f" id="tdsLivreBox" ${meu && meu.alcLivre ? "" : "hidden"}>A sua alcunha<input type="text" id="tdsLivre" maxlength="40" value="${esc((meu && meu.alcLivre) || "")}" placeholder="Ex.: Furacão do arquivo"></label>
+      <label class="f">Porquê? <span class="muted">(opcional, anónimo)</span><input type="text" id="tdsMot" maxlength="90" value="${esc((meu && meu.motivo) || "")}" placeholder="Ex.: despachou os ofícios todos antes do almoço"></label>
       <div class="tds-acts"><button class="btn primary" type="submit">${meu ? "Mudar o meu voto" : "Votar"}</button><button class="btn ghost" type="button" id="tdsCanc">Cancelar</button></div></form>`;
+  // como está a votação desta semana: só o número de votos de cada pessoa, nunca quem votou
+  const ca = {}; Object.values(vAt).forEach((v) => { if (v && votaveis().includes(v.em)) ca[v.em] = (ca[v.em] || 0) + 1; });
+  const rk = Object.entries(ca).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), mx = rk.length ? rk[0][1] : 1;
+  const placar = `<div class="tds-placar"><div class="tds-pcab"><b>Como está a votação desta semana</b><span class="muted small">só o número de votos; ninguém vê quem votou em quem</span></div>${rk.length ? rk.map(([n, c]) => `<div class="tds-pl${c === mx ? " lider" : ""}"><span class="tds-pn">${esc(n)}</span><span class="tds-pb"><i style="width:${Math.max(6, c / mx * 100)}%"></i></span><span class="tds-pc">${c}</span></div>`).join("") : `<p class="muted small" style="margin:4px 0 0">Ainda ninguém votou esta semana.</p>`}</div>`;
   const rod = `<div class="tds-rod"><span>Votação de ${esc(textoSemana(atual))}: <b>${nVot}</b> de ${total} já ${nVot === 1 ? "votou" : "votaram"}.${meu ? ` O seu voto foi em <b>${esc(meu.em)}</b> (só você vê isto).` : ""} O resultado aparece na segunda-feira.</span>
     <span class="tds-bts">${eu ? `<button class="btn small ${meu ? "ghost" : "primary"}" type="button" id="tdsVotar">${meu ? "Mudar voto" : "Votar"}</button>` : ""}<button class="btn small ghost" type="button" id="tdsComo">Como funciona</button></span></div>
-    <p class="muted small tds-como" id="tdsComoTxt" hidden>Cada pessoa da equipa vota uma vez por semana num(a) colega (não pode votar em si) e escolhe uma alcunha. Pode mudar o voto até domingo. Os votos são anónimos: ninguém vê em quem votou. A chefia vota mas não entra na votação. Na segunda-feira aparece quem teve mais votos na semana anterior, com a alcunha mais escolhida e alguns motivos. As distinções de baixo saem dos Edocs tratados nessa semana.</p>`;
-  el.innerHTML = `<div class="tds-cab"><span class="tds-k">${venc.length && venc.every(eFem) ? "Trabalhadora" : "Trabalhador"} da semana</span><span class="tds-sem">semana de ${esc(textoSemana(ant))}</span></div>${topo}${outros}${form}${rod}<p class="status" id="tdsStatus"></p>`;
+    <p class="muted small tds-como" id="tdsComoTxt" hidden>Cada pessoa da equipa vota uma vez por semana num(a) colega (não pode votar em si) e escolhe uma alcunha da lista ou escreve a sua. Pode mudar o voto até domingo. Os votos são anónimos: ninguém vê em quem votou. A chefia vota mas não entra na votação. Durante a semana vê-se quantos votos tem cada pessoa (nunca quem votou). Na segunda-feira aparece quem teve mais votos na semana anterior, com a alcunha mais escolhida e alguns motivos. Em caso de empate ganha quem tratou mais Edocs nessa semana; se também empatarem, a medalha é partilhada. As distinções de baixo saem dos Edocs tratados nessa semana.</p>`;
+  el.innerHTML = `<div class="tds-cab"><span class="tds-k">${venc.length && venc.every(eFem) ? "Trabalhadora" : "Trabalhador"} da semana</span><span class="tds-sem">semana de ${esc(textoSemana(ant))}</span></div>${topo}${outros}${placar}${form}${rod}<p class="status" id="tdsStatus"></p>`;
   const f = $("tdsForm");
   if ($("tdsVotar")) $("tdsVotar").onclick = () => { tdsAberto = true; f.hidden = false; $("tdsEm").focus(); };
   $("tdsCanc").onclick = () => { tdsAberto = false; f.hidden = true; };
   $("tdsComo").onclick = () => { $("tdsComoTxt").hidden = !$("tdsComoTxt").hidden; };
+  $("tdsAlc").onchange = () => { const l = $("tdsAlc").value === "livre"; $("tdsLivreBox").hidden = !l; if (l) $("tdsLivre").focus(); };
   f.onsubmit = async (e) => {
     e.preventDefault();
     const em = $("tdsEm").value; if (!em) return;
     const st = $("tdsStatus");
     try {
-      await fb.D.set(fb.D.ref(fb.db, `${COL_VOTOS}/${segunda()}/${uid}`), { em, alc: +$("tdsAlc").value, motivo: $("tdsMot").value.trim().slice(0, 90), em_: new Date().toISOString() });
+      const livre = $("tdsAlc").value === "livre" ? $("tdsLivre").value.replace(/\s+/g, " ").trim().slice(0, 40) : "";
+      if ($("tdsAlc").value === "livre" && !livre) { st.textContent = "Escreva a alcunha ou escolha uma da lista."; st.className = "status err"; $("tdsLivre").focus(); return; }
+      await fb.D.set(fb.D.ref(fb.db, `${COL_VOTOS}/${segunda()}/${uid}`), { em, ...(livre ? { alcLivre: livre } : { alc: +$("tdsAlc").value }), motivo: $("tdsMot").value.trim().slice(0, 90), em_: new Date().toISOString() });
       tdsAberto = false; st.textContent = "Voto guardado. Obrigado!"; st.className = "status";
     } catch { st.textContent = "Não consegui guardar o voto. Tente outra vez."; st.className = "status err"; }
   };

@@ -189,7 +189,7 @@ export function candidatos(fat, linhas) {
   const numDe = (v) => refsDe(v).map((r) => r.split("/")[0]);
   // procura sempre por empresa OU pela REC OU pelo compromisso (ou processo) que a fatura indica
   const refsBatem = (x) => [...refsDe(x.rec), ...refsDe(x.comp), ...refsDe(x.nproc), ...refsDe(x.edoc)].some((r) => refsFat.has(r)) || (soNum.length && [...numDe(x.rec), ...numDe(x.comp)].some((n) => soNum.includes(n)));
-  return (linhas || [])
+  const r = (linhas || [])
     .map((x) => ({ x, s: semelhanca(fat.fornecedor, x.adj) }))
     .filter((c) => (c.s >= 0.34 || refsBatem(c.x)) && c.x.est !== "canc")
     .map((c) => {
@@ -212,10 +212,10 @@ export function candidatos(fat, linhas) {
       p += Math.min(6, ws.filter((w) => corpo.includes(w)).length * 1.2);
       return { ...c, p, certo };
     })
-    // concluídos sem valor por faturar só ficam se a fatura os indicar
-    .filter((c) => c.certo || !(c.x.est === "conc" && !(c.x.porFat > 0)))
-    .sort((a, b) => b.p - a.p)
-    .map((c) => ({ ...c.x, _p: c.p, _certo: c.certo }));
+    .sort((a, b) => b.p - a.p);
+  // concluídos sem valor por faturar só ficam se a fatura os indicar, ou se a empresa não tiver mais nenhum contrato
+  const vivos = r.filter((c) => c.certo || !(c.x.est === "conc" && !(c.x.porFat > 0)));
+  return (vivos.length ? vivos : r).map((c) => ({ ...c.x, _p: c.p, _certo: c.certo }));
 }
 
 const eur = (v) => v == null ? "" : v.toFixed(2);

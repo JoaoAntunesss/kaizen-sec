@@ -3792,7 +3792,7 @@ function fatDesenhar() {
   const texto = textoEdoc(f, x);
   // valor sem IVA para o mapa: a base lida na fatura; se não houver, estimado com IVA a 23 %
   const semIvaEst = f.semIva == null && f.total != null, semIvaV = f.semIva != null ? f.semIva : f.total != null ? Math.round(f.total / 1.23 * 100) / 100 : null;
-  const fmtSemIva = (v) => v.toFixed(2).replace(".", ",");
+  const fmtSemIva = (v) => (f.credito ? "-" : "") + v.toFixed(2).replace(".", ","); // nota de crédito: valor negativo para abater no mapa
   const mapa = [...(MAPAS || []), ...(est.mapas || [])].find((m) => /fornecimento|aquisi/i.test(m.nome || ""));
   const propria = folhaPropria(x, (fat.dados && fat.dados.todas) || []);
   const proxs = (fat.dados && fat.dados.prox) || {};
@@ -3812,6 +3812,7 @@ function fatDesenhar() {
       </button>`).join("")}</div>
     </div>` : "";
   res.innerHTML = `
+    ${f.credito ? `<div class="fat-nc"><strong>Nota de crédito</strong>${f.faturaOrigem ? ` · refere-se à fatura ${esc(f.faturaOrigem)}` : " · confirme a que fatura se refere"} · o valor sem IVA vai negativo para abater no mapa</div>` : ""}
     ${x.gestor ? `<div class="fat-enviar">Enviar a: <strong>${esc(nomeProprio(x.gestor))}</strong><span class="muted small">gestor do contrato</span></div>` : ""}
     ${lista}
     ${linhas.length ? procura : ""}

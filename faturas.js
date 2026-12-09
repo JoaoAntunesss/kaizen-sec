@@ -36,10 +36,18 @@ export function lerFatura(texto) {
   const nifs = [...t.matchAll(/\b([125689]\d{8})\b/g)].map((m) => m[1]).filter((n) => n !== NIF_CMM);
   f.nif = nifs[0] || "";
   // número: «Fatura Nº FAO04 FO2604/2954», «Fatura FT 2026/123», «Fatura-Recibo FR A/45»
-  const mn = t.match(/fa[c]?tura(?:[- ]recibo)?\s*(?:n\.?\s*[º°o]?|n[uú]mero)?\s*[:.]?\s*((?:[A-Z0-9.\-]+\s+){0,2}[A-Z0-9.\-]*\/\d+)/i);
+  // NOTA DE CRÉDITO: «Nota de Crédito NC 2026A100/15», «N/Crédito», «Credit note»; guarda a fatura a que se refere
+  f.credito = /nota\s+de\s+cr[eé]dito|n\/\s*cr[eé]dito|credit\s+note|\bNC\s+[A-Z0-9.\-]*\/\d+/i.test(t) && !/^\s*fatura\b/im.test(linhas.slice(0, 3).join("\n"));
+  if (f.credito) {
+    const nc = t.match(/\b(NC|NCR|NCD)\s+([A-Z0-9.\-]+\/\d+)\b/) || t.match(/nota\s+de\s+cr[eé]dito\s*(?:n\.?\s*[º°o]?|n[uú]mero)?\s*[:.]?\s*((?:[A-Z0-9.\-]+\s+){0,2}[A-Z0-9.\-]*\/\d+)/i);
+    if (nc) { if (nc[2]) { f.numero = nc[2]; f.numeroCompleto = `${nc[1]} ${nc[2]}`; } else { const tk = nc[1].trim().split(/\s+/); f.numero = tk[tk.length - 1]; f.numeroCompleto = nc[1].trim(); } }
+    const fo = t.match(/\b(FT|FR|FS|FA|FAC)\s+([A-Z0-9.\-]+\/\d+)\b/) || t.match(/(?:fatura|factura|doc(?:umento)?\.?\s+(?:de\s+)?origem|ref(?:er[eê]ncia)?\.?)\s*(?:n\.?\s*[º°o]?)?\s*[:.]?\s*((?:[A-Z]{1,4}\s+)?[A-Z0-9.\-]*\/\d+)/i);
+    if (fo) f.faturaOrigem = fo[2] ? `${fo[1]} ${fo[2]}` : fo[1].trim();
+  }
+  const mn = f.credito ? null : t.match(/fa[c]?tura(?:[- ]recibo)?\s*(?:n\.?\s*[º°o]?|n[uú]mero)?\s*[:.]?\s*((?:[A-Z0-9.\-]+\s+){0,2}[A-Z0-9.\-]*\/\d+)/i);
   if (mn) { const tokens = mn[1].trim().split(/\s+/); f.numero = tokens[tokens.length - 1]; f.numeroCompleto = mn[1].trim(); }
   // «FT 2026A100/2081», «FR 2026/45», «FS A/12» numa linha à parte (programas de faturação certificados)
-  if (!f.numero) { const ms = t.match(/\b(FT|FR|FS|FA|FAC|FTR)\s+([A-Z0-9.\-]+\/\d+)\b/); if (ms) { f.numero = ms[2]; f.numeroCompleto = `${ms[1]} ${ms[2]}`; } }
+  if (!f.numero && !f.credito) { const ms = t.match(/\b(FT|FR|FS|FA|FAC|FTR)\s+([A-Z0-9.\-]+\/\d+)\b/); if (ms) { f.numero = ms[2]; f.numeroCompleto = `${ms[1]} ${ms[2]}`; } }
   // data: na linha a seguir ao cabeçalho que começa por «Data» (o OCR às vezes perde um traço: «2611-2026»);
   // senão «Data …: dd-mm-aaaa»; senão a primeira data do documento
   const RXD = /(\d{1,2})[-/.]?(\d{2})[-/.](\d{4})|(\d{4})-(\d{2})-(\d{2})/;
@@ -212,6 +220,11 @@ export function candidatos(fat, linhas) {
 
 const eur = (v) => v == null ? "" : v.toFixed(2);
 export function textoEdoc(fat, x) {
+  if (fat.credito) return [
+    `Nota de crédito n.º ${fat.numeroCompleto || fat.numero || "[n.º]"} de ${fat.data || "[data]"}, no valor de ${eur(fat.total) || "[valor]"}€, (IVA incluído), referente à fatura ${fat.faturaOrigem || "[fatura]"} da prestação de serviço constante do processo ${x.nproc || "[processo]"} .`,
+    `Autorização de Despesa decorrida pelo ${String(x.edoc || "[AQUISICAO]").trim()}, anexado nos antecedentes e com a REC ${x.rec || "[REC]"}`,
+    `Remete-se o assunto à Competente Análise Técnica`,
+  ].join("\n");
   return [
     `Fatura n.º FT ${fat.numero || "[n.º]"} de ${fat.data || "[data]"}, no valor de ${eur(fat.total) || "[valor]"}€, (IVA incluído), referente à prestação de serviço constante do processo ${x.nproc || "[processo]"} .`,
     `Autorização de Despesa decorrida pelo ${String(x.edoc || "[AQUISICAO]").trim()}, anexado nos antecedentes e com a REC ${x.rec || "[REC]"}`,

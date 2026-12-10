@@ -1575,6 +1575,8 @@ const fimSemana = (seg) => { const d = new Date(seg + "T12:00:00"); d.setDate(d.
 const textoSemana = (seg) => { const a = new Date(seg + "T12:00:00"), b = new Date(fimSemana(seg) + "T12:00:00"), m = (d) => d.toLocaleDateString("pt-PT", { month: "long" }); return a.getMonth() === b.getMonth() ? `${a.getDate()} a ${b.getDate()} de ${m(b)}` : `${a.getDate()} de ${m(a)} a ${b.getDate()} de ${m(b)}`; };
 est.votos = {};
 let tdsAberto = false;
+// o quadro da medalha começa sempre minimizado; abre ao carregar no título
+let tdsExp = false;
 function ouvirVotos() {
   if (!fb || ouvirVotos.feito) return; ouvirVotos.feito = true;
   fb.D.onValue(fb.D.query(fb.D.ref(fb.db, COL_VOTOS), fb.D.orderByKey(), fb.D.startAt(semanaAnt())), (snap) => { est.votos = snap.val() || {}; desenharTds(); }, () => {});
@@ -1655,7 +1657,9 @@ function desenharTds() {
   const rod = `<div class="tds-rod"><span>Votação de ${esc(textoSemana(atual))}: <b>${nVot}</b> de ${total} já ${nVot === 1 ? "votou" : "votaram"}.${meu ? ` O seu voto foi em <b>${esc(meu.em)}</b> (só você vê isto).` : ""} O resultado aparece na segunda-feira.</span>
     <span class="tds-bts">${eu ? `<button class="btn small ${meu ? "ghost" : "primary"}" type="button" id="tdsVotar">${meu ? "Mudar voto" : "Votar"}</button>` : ""}<button class="btn small ghost" type="button" id="tdsComo">Como funciona</button></span></div>
     <p class="muted small tds-como" id="tdsComoTxt" hidden>Cada pessoa da equipa vota uma vez por semana num(a) colega (não pode votar em si) e escolhe uma alcunha da lista ou escreve a sua. Pode mudar o voto até domingo. Os votos são anónimos: ninguém vê em quem votou. A chefia vota mas não entra na votação. Durante a semana vê-se quantos votos tem cada pessoa (nunca quem votou). Na segunda-feira aparece quem teve mais votos na semana anterior, com a alcunha mais escolhida e alguns motivos. Em caso de empate ganha quem tratou mais Edocs nessa semana; se também empatarem, a medalha é partilhada. As distinções de baixo saem dos Edocs tratados nessa semana.</p>`;
-  el.innerHTML = `<div class="tds-cab"><span class="tds-k">${venc.length && venc.every(eFem) ? "Trabalhadora" : "Trabalhador"} da semana</span><span class="tds-sem">semana de ${esc(textoSemana(ant))}</span></div>${topo}${outros}${placar}${form}${rod}<p class="status" id="tdsStatus"></p>`;
+  el.classList.toggle("tds-min", !tdsExp);
+  el.innerHTML = `<button type="button" class="tds-cab" id="tdsCab" aria-expanded="${tdsExp}" aria-controls="tdsCorpo" title="${tdsExp ? "Minimizar" : "Expandir"}"><span class="tds-k">${venc.length && venc.every(eFem) ? "Trabalhadora" : "Trabalhador"} da semana</span><span class="tds-sem">semana de ${esc(textoSemana(ant))}</span><svg class="tds-chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="tds-corpo" id="tdsCorpo" ${tdsExp ? "" : "hidden"}>${topo}${outros}${placar}${form}${rod}<p class="status" id="tdsStatus"></p></div>`;
+  $("tdsCab").onclick = () => { tdsExp = !tdsExp; desenharTds(); };
   const f = $("tdsForm");
   if ($("tdsVotar")) $("tdsVotar").onclick = () => { tdsAberto = true; f.hidden = false; $("tdsEm").focus(); };
   $("tdsCanc").onclick = () => { tdsAberto = false; f.hidden = true; };

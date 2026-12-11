@@ -2826,7 +2826,7 @@ async function carregarFundo() {
     aplicarFundo(v && v.img ? v.img : "");
     try { localStorage.setItem("kz-fundo", JSON.stringify(v && v.img ? { k, img: v.img } : null)); } catch {}
     let viuManual = true;
-    try { viuManual = !!(await fb.D.get(fb.D.ref(fb.db, `${COL_AVISOS}/${k}/manual`))).val(); } catch {}
+    try { viuManual = !!(await fb.D.get(fb.D.ref(fb.db, `${COL_AVISOS}/${k}/manual3`))).val(); } catch {}
     if (chaveFundo() !== k) return;
     if (!v) abrirFundo(true, !viuManual); // ainda nunca respondeu: pergunta uma vez
     else if (!viuManual) abrirAvisoManual();
@@ -2835,7 +2835,7 @@ async function carregarFundo() {
 }
 // Aviso do manual da plataforma: aparece uma vez por conta (junto com a pergunta do fundo, ou sozinho)
 const COL_AVISOS = "kaizen_avisos";
-function marcarManualVisto() { const k = chaveFundo(); if (k && fb) fb.D.set(fb.D.ref(fb.db, `${COL_AVISOS}/${k}/manual`), new Date().toISOString()).catch(() => {}); }
+function marcarManualVisto() { const k = chaveFundo(); if (k && fb) fb.D.set(fb.D.ref(fb.db, `${COL_AVISOS}/${k}/manual3`), new Date().toISOString()).catch(() => {}); }
 function abrirAvisoManual() {
   const d = $("dlgFundo");
   d.classList.add("so-manual"); $("fundoMan").hidden = false; d.dataset.manual = "1"; d.dataset.pergunta = "";

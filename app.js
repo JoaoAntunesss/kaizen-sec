@@ -3943,9 +3943,10 @@ function fatDesenhar() {
   const link = mapa && x._f ? linkCelula(mapa.link, propria || x._f, cel || "A1") : "";
   // lista de contratos para escolher (todos, com filtro quando são muitos); o texto e o link do Excel seguem o escolhido
   const nC = fat.cands.length;
-  const procura = `<details class="fat-procura"${fat.pq ? " open" : ""}><summary>${nC ? "Não é nenhum destes? Procurar no mapa todo" : "Procurar o contrato no mapa"}</summary>
-      <input id="fatProcQ" class="fat-cands-q" type="search" placeholder="Empresa, designação, processo ou REC" value="${esc(fat.pq || "")}">
-      <div class="fat-cands-l" id="fatProcL"></div></details>`;
+  // pesquisa sempre à vista: por empresa, REC, compromisso, processo ou designação, em todos os contratos do mapa
+  const procura = `<div class="fat-procura"><label for="fatProcQ">${nC ? "Não é nenhum destes? Pesquisar no mapa" : "Pesquisar o contrato no mapa"}</label>
+      <input id="fatProcQ" class="fat-cands-q" type="search" placeholder="Empresa, REC, compromisso, processo ou designação" value="${esc(fat.pq || "")}" autocomplete="off">
+      <div class="fat-cands-l" id="fatProcL"></div></div>`;
   const lista = nC > 1 ? `<div class="fat-cands">
       <div class="fat-cands-h">Contrato <span class="muted">· ${nC} deste fornecedor${x._certo ? "" : ". Escolha o certo"}</span></div>
       ${nC > 5 ? `<input id="fatCandQ" class="fat-cands-q" type="search" placeholder="Filtrar por designação, ano, processo ou REC" value="${esc(fat.q || "")}">` : ""}
@@ -3986,10 +3987,10 @@ function fatDesenhar() {
   const procurarTodos = () => {
     const q = normCt($("fatProcQ")?.value || "").trim(); fat.pq = $("fatProcQ")?.value || "";
     const L = $("fatProcL"); if (!L) return;
-    if (q.length < 2) { L.innerHTML = `<p class="muted small">Escreva pelo menos 2 letras.</p>`; return; }
+    if (q.length < 2) { L.innerHTML = ""; return; }
     const ws = q.split(/\s+/);
     const achados = linhas.filter((c) => { const t = normCt([c.adj, c.des, c.ano, c.nproc, c.rec, c.comp, c.edoc].filter(Boolean).join(" ")); return ws.every((w) => t.includes(w)); }).slice(0, 30);
-    L.innerHTML = achados.length ? achados.map((c, k) => `<button type="button" class="fat-cand" data-k="${k}"><span class="fc-t">${esc(corta(c.des, 110))}</span><span class="fc-m">${esc(corta(c.adj || "", 50))} · ${esc(c.ano)} · ${esc(ESTADOS.fornecimentos[c.est] || "Sem estado")}${c.porFat != null ? ` · falta ${eurT(c.porFat)}` : ""}${c.nproc ? ` · Proc. ${esc(c.nproc)}` : ""}${c.rec ? ` · REC ${esc(c.rec)}` : ""}</span></button>`).join("") : `<p class="muted small">Nenhum contrato encontrado.</p>`;
+    L.innerHTML = achados.length ? achados.map((c, k) => `<button type="button" class="fat-cand" data-k="${k}"><span class="fc-t">${esc(corta(c.des, 110))}</span><span class="fc-m">${esc(corta(c.adj || "", 50))} · ${esc(c.ano)} · ${esc(ESTADOS.fornecimentos[c.est] || "Sem estado")}${c.porFat != null ? ` · falta ${eurT(c.porFat)}` : ""}${c.nproc ? ` · Proc. ${esc(c.nproc)}` : ""}${c.rec ? ` · REC ${esc(c.rec)}` : ""}${c.comp ? ` · Comp. ${esc(c.comp)}` : ""}</span></button>`).join("") : `<p class="muted small">Nenhum contrato encontrado.</p>`;
     L.onclick = (e) => { const b = e.target.closest(".fat-cand"); if (!b) return; fat.manual = achados[+b.dataset.k]; fat.i = 0; fat.pq = ""; fatDesenhar(); };
   };
   if ($("fatProcQ")) { $("fatProcQ").oninput = procurarTodos; if (fat.pq) procurarTodos(); }

@@ -1068,8 +1068,9 @@ html.neve-pa, html.neve-pa *{cursor:url("data:image/svg+xml,%3Csvg xmlns='http:/
 .fat-cand .fc-m{font-size:12px;color:var(--muted)}
 .fat-cand .fc-ok{color:var(--accent)}
 .fat-cand[hidden]{display:none}
-.fat-procura summary{cursor:pointer;color:var(--accent);font-size:13px}
-.fat-procura[open]{display:flex;flex-direction:column;gap:6px}
+.fat-procura{display:flex;flex-direction:column;gap:6px}
+.fat-procura label{font-size:13px;font-weight:600;color:var(--muted,#6b7280)}
+
 /* Telemóvel: cabeçalho em duas linhas, sem sobreposição; nada sai da largura do ecrã */
 @media (max-width:600px){
   .topbar{flex-wrap:wrap;row-gap:8px;padding-left:12px;padding-right:12px}

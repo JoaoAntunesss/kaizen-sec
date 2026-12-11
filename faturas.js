@@ -33,8 +33,12 @@ export function lerFatura(texto) {
   f.fornecedor = (juridica || linhas.find((l) => /[a-z]{3}/i.test(l) && !mun(l) && !LIXO.test(l)) || "").replace(/\s{2,}.*/, "").slice(0, 80);
   if (!juridica) { const dom = (t.match(/@([a-z0-9-]+)\.(?:pt|com|eu|net|org)\b/i) || [])[1]; if (dom && !/gmail|hotmail|outlook|sapo|cm-matosinhos/i.test(dom) && !norm(f.fornecedor).replace(/[^a-z0-9]/g, "").includes(dom.toLowerCase().replace(/-/g, ""))) f.fornecedor = dom.toUpperCase() + (f.fornecedor ? " " + f.fornecedor : ""); }
   // NIF do fornecedor: o primeiro que não é o do Município
-  const nifs = [...t.matchAll(/\b([125689]\d{8})\b/g)].map((m) => m[1]).filter((n) => n !== NIF_CMM);
-  f.nif = nifs[0] || "";
+  // (os telefones e faxes também têm 9 dígitos e começam por 2: não contam; o NIF escrito com «NIF»/«Contribuinte» tem prioridade)
+  const nifs = [...t.matchAll(/\b([125689]\d{8})\b/g)]
+    .filter((m) => !/(?:t[eé]l[a-z.]*|tlf|tlm|telem[oó]vel|fax|phone)[^\d\n]{0,6}(?:\d{9}\s+){0,2}$/i.test(t.slice(Math.max(0, m.index - 40), m.index)))
+    .map((m) => m[1]).filter((n) => n !== NIF_CMM);
+  const nifDito = [...t.matchAll(/(?:nif|nipc|contribuinte)[^\d\n]{0,25}([125689]\d{8})\b/gi)].map((m) => m[1]).find((n) => n !== NIF_CMM);
+  f.nif = nifDito || nifs[0] || "";
   // número: «Fatura Nº FAO04 FO2604/2954», «Fatura FT 2026/123», «Fatura-Recibo FR A/45»
   // NOTA DE CRÉDITO: «Nota de Crédito NC 2026A100/15», «N/Crédito», «Credit note»; guarda a fatura a que se refere
   f.credito = /nota\s+de\s+cr[eé]dito|n\/\s*cr[eé]dito|credit\s+note|\bNC\s+[A-Z0-9.\-]*\/\d+/i.test(t) && !/^\s*fatura\b/im.test(linhas.slice(0, 3).join("\n"));
@@ -44,7 +48,10 @@ export function lerFatura(texto) {
     const fo = t.match(/\b(FT|FR|FS|FA|FAC)\s+([A-Z0-9.\-]+\/\d+)\b/) || t.match(/(?:fatura|factura|doc(?:umento)?\.?\s+(?:de\s+)?origem|ref(?:er[eê]ncia)?\.?)\s*(?:n\.?\s*[º°o]?)?\s*[:.]?\s*((?:[A-Z]{1,4}\s+)?[A-Z0-9.\-]*\/\d+)/i);
     if (fo) f.faturaOrigem = fo[2] ? `${fo[1]} ${fo[2]}` : fo[1].trim();
   }
-  const mn = f.credito ? null : t.match(/fa[c]?tura(?:[- ]recibo)?\s*(?:n\.?\s*[º°o]?|n[uú]mero)?\s*[:.]?\s*((?:[A-Z0-9.\-]+\s+){0,2}[A-Z0-9.\-]*\/\d+)/i);
+  // o número certificado «FT 2026A25/1234» vale mais do que «fatura 1218/26» citada no texto (diferenças, faturas anteriores)
+  const mft = f.credito ? null : t.match(/\b(FT|FR|FS|FA|FAC|FTR)\s+([A-Z0-9.\-]*\d[A-Z0-9.\-]*\/\d+)\b/);
+  if (mft) { f.numero = mft[2]; f.numeroCompleto = `${mft[1]} ${mft[2]}`; }
+  const mn = f.credito || mft ? null : t.match(/fa[c]?tura(?:[- ]recibo)?\s*(?:n\.?\s*[º°o]?|n[uú]mero)?\s*[:.]?\s*((?:[A-Z0-9.\-]+\s+){0,2}[A-Z0-9.\-]*\/\d+)/i);
   if (mn) { const tokens = mn[1].trim().split(/\s+/); f.numero = tokens[tokens.length - 1]; f.numeroCompleto = mn[1].trim(); }
   // «FT 2026A100/2081», «FR 2026/45», «FS A/12» numa linha à parte (programas de faturação certificados)
   if (!f.numero && !f.credito) { const ms = t.match(/\b(FT|FR|FS|FA|FAC|FTR)\s+([A-Z0-9.\-]+\/\d+)\b/); if (ms) { f.numero = ms[2]; f.numeroCompleto = `${ms[1]} ${ms[2]}`; } }
@@ -121,8 +128,11 @@ export function lerFatura(texto) {
   }
   if (!f.requisicao) { const m2 = t.match(/\b(\d{2,5})_(20\d{2})\b/); if (m2) f.requisicao = `${+m2[1]}/${m2[2]}`; }
   // compromisso: «Compromisso n.º 1234/2023», «N.º Compromisso: 1234»
+  // também escrito com o ano à frente: «V/ Compromisso Nº 2025/2310» → 2310/2025
+  const mca = t.match(/compromisso\s*(?:n\.?\s*[º°o]?)?\s*[:.]?\s*(20\d{2})\s*[_/\-]\s*(\d{1,7})\b/i);
   const mc = t.match(/compromisso\s*(?:n\.?\s*[º°o]?)?\s*[:.]?\s*(\d{1,7})(?:\s*[_/\-]\s*(20\d{2}))?/i);
-  if (mc) f.compromisso = mc[2] ? `${+mc[1]}/${mc[2]}` : String(+mc[1]);
+  if (mca && !(mc && mc[2])) f.compromisso = `${+mca[2]}/${mca[1]}`;
+  else if (mc) f.compromisso = mc[2] ? `${+mc[1]}/${mc[2]}` : String(+mc[1]);
   // todas as referências «número/ano» do documento (processo, contrato, eDoc…), sem as datas
   f.refs = [...new Set([...t.replace(/\d{1,2}[-/.]\d{1,2}[-/.]\d{4}/g, " ").matchAll(/\b(\d{1,6})\s*[_/]\s*(20\d{2})\b/g)].map((m) => `${+m[1]}/${m[2]}`))];
   return f;

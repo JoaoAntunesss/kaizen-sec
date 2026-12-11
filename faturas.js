@@ -77,10 +77,14 @@ export function lerFatura(texto) {
     else if (ds.length) { const ult = ds[ds.length - 1], lim = new Date(Date.parse(ult + "T00:00:00Z") - 150 * 864e5).toISOString().slice(0, 10); const d = ds.find((x) => x >= lim) || ds[0]; f.data = d.split("-").reverse().join("/"); }
   }
   // total: «Total (EURO)», «Total a pagar», «Total do documento», «Total geral»; senão o maior valor com «Total»
-  const mt = t.match(/total\s*(?:\(\s*eur[o]?\s*\)|a\s+pagar|do\s+documento|geral|€)[^\d\n]*\n?[^\d\n]*([\d.\s ]*\d,\d{2}|\d+\.\d{2})/i);
+  // Faturas com várias folhas: os totais de cada folha («Transporte», «A transportar», «Total da página») não contam,
+  // e o total do documento é o último que aparece (está na última folha).
+  const tTot = t.split("\n").filter((l) => !/transport|da\s+p[aá]gina|desta\s+p[aá]gina|subtotal|sub-total/i.test(l)).join("\n");
+  const mts = [...tTot.matchAll(/total\s*(?:\(\s*eur[o]?\s*\)|a\s+pagar|do\s+documento|geral|€)[^\d\n]*\n?[^\d\n]*([\d.\s ]*\d,\d{2}|\d+\.\d{2})/gi)];
+  const mt = mts[mts.length - 1];
   if (mt) f.total = valor(mt[1]);
   if (f.total === null) {
-    const vs = [...t.matchAll(/total[^\n\d]*([\d.\s]*\d,\d{2})/gi)].map((m) => valor(m[1])).filter((x) => x !== null);
+    const vs = [...tTot.matchAll(/total[^\n\d]*([\d.\s]*\d,\d{2})/gi)].map((m) => valor(m[1])).filter((x) => x !== null);
     if (vs.length) f.total = Math.max(...vs);
   }
   // Base (sem IVA) + IVA = total: procura no documento três valores que batam certo (IVA a 23 %, 13 % ou 6 %).

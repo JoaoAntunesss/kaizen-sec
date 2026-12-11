@@ -3828,13 +3828,16 @@ async function carregarPdfium() {
   pdfium.PDFiumExt_Init();
   return pdfium;
 }
-async function paginasComoImagem(bytes, max = 2) {
+// lê as primeiras «max» páginas e, se o PDF tiver mais, também a última (onde costumam estar os totais)
+async function paginasComoImagem(bytes, max = 2, ultima = true) {
   const P = await carregarPdfium(), m = P.pdfium;
   const ptr = m.wasmExports.malloc(bytes.length); m.HEAPU8.set(bytes, ptr);
   const doc = P.FPDF_LoadMemDocument(ptr, bytes.length, "");
   if (!doc) { m.wasmExports.free(ptr); throw new Error("pdfium"); }
   const out = [];
-  for (let i = 0; i < Math.min(P.FPDF_GetPageCount(doc), max); i++) {
+  const nPag = P.FPDF_GetPageCount(doc), idx = [...Array(Math.min(nPag, max)).keys()];
+  if (ultima && nPag > max) idx.push(nPag - 1);
+  for (const i of idx) {
     const pg = P.FPDF_LoadPage(doc, i), k = 2.5;
     const w = Math.round(P.FPDF_GetPageWidthF(pg) * k), h = Math.round(P.FPDF_GetPageHeightF(pg) * k);
     const bmp = P.FPDFBitmap_Create(w, h, 1);
@@ -3850,6 +3853,13 @@ async function paginasComoImagem(bytes, max = 2) {
   P.FPDF_CloseDocument(doc); m.wasmExports.free(ptr);
   return out;
 }
+// 1.ª e última folha numa só imagem, lado a lado (para a IA ver o cabeçalho e os totais)
+function juntarPaginas(cs) {
+  const h = Math.max(...cs.map((c) => c.height)), w = cs.reduce((a, c) => a + c.width, 0), o = document.createElement("canvas");
+  o.width = w; o.height = h; const g = o.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h);
+  let x = 0; for (const c of cs) { g.drawImage(c, x, 0); x += c.width; }
+  return o;
+}
 async function textoDaFatura(f) {
   const bytes = new Uint8Array(await f.arrayBuffer());
   fat.bytes = bytes; fat.img = null;
@@ -3857,7 +3867,8 @@ async function textoDaFatura(f) {
   const lib = await carregarPdfjs();
   const pdf = await lib.getDocument({ data: bytes.slice() }).promise;
   let t = "";
-  for (let p = 1; p <= Math.min(pdf.numPages, 3); p++) {
+  // todas as folhas da fatura (até 40): nas faturas longas o total e o resumo do IVA estão na última
+  for (let p = 1; p <= Math.min(pdf.numPages, 40); p++) {
     const tc = await (await pdf.getPage(p)).getTextContent();
     let y = null; for (const it of tc.items) { const yy = Math.round(it.transform[5]); t += (y !== null && Math.abs(yy - y) > 3 ? "\n" : " ") + it.str; y = yy; }
     t += "\n";
@@ -3865,7 +3876,7 @@ async function textoDaFatura(f) {
   if (textoLegivel(t)) return t;
   $("fatStatus").textContent = "O PDF não tem texto legível: a ler a imagem da fatura (uns segundos)…";
   const [w, imgs] = await Promise.all([carregarTesseract(), paginasComoImagem(bytes)]);
-  fat.img = imgs[0] || null;
+  fat.img = imgs.length > 1 ? juntarPaginas([imgs[0], imgs[imgs.length - 1]]) : imgs[0] || null;
   let o = "";
   for (const c of imgs) o += (await w.recognize(c)).data.text + "\n";
   return o;
@@ -3888,16 +3899,16 @@ async function fatLer(f) {
     if (fat.f && passo !== "abrir o ficheiro") { try { $("fatRes").innerHTML = `<div class="fat-texto"><ul>${textoEdoc(fat.f, {}).split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>`; } catch {} }
   }
 }
-// Plano B: quando a leitura no computador falha, a 1.ª página vai ao Groq (só quando se carrega no botão)
+// Plano B: quando a leitura no computador falha, a 1.ª página (e a última, se houver mais) vai ao Groq (só quando se carrega no botão)
 async function fatLerIA() {
   const st = $("fatStatus"); st.className = "status"; st.textContent = "A ler a fatura com IA…";
   try {
     let c = fat.img;
-    if (!c && fat.bytes) c = (await paginasComoImagem(fat.bytes, 1))[0];
+    if (!c && fat.bytes) { const im = await paginasComoImagem(fat.bytes, 1); c = im.length > 1 ? juntarPaginas(im) : im[0]; }
     if (!c) throw new Error("sem imagem");
     const k = Math.min(1, 1600 / Math.max(c.width, c.height)), r = document.createElement("canvas");
     r.width = Math.round(c.width * k); r.height = Math.round(c.height * k); r.getContext("2d").drawImage(c, 0, 0, r.width, r.height);
-    const j = await groqVisao(r.toDataURL("image/jpeg", 0.85), `Isto é uma fatura dirigida ao Município de Matosinhos (NIF 501305912). Extrai os dados do FORNECEDOR que emitiu a fatura.
+    const j = await groqVisao(r.toDataURL("image/jpeg", 0.85), `Isto é uma fatura dirigida ao Município de Matosinhos (NIF 501305912). Se a imagem tiver duas folhas lado a lado, são a primeira e a última da mesma fatura: o total está na última. Extrai os dados do FORNECEDOR que emitiu a fatura.
 Responde com JSON: {"fornecedor": nome da empresa emitente, "nif": NIF do emitente (9 dígitos, nunca 501305912), "numero": número da fatura tal como aparece (ex.: "FAO04 FO2604/2954"), "data": data de emissão em dd/mm/aaaa (não a de vencimento), "total": total a pagar com IVA como número com ponto decimal, "requisicao": n.º de requisição se existir (ex.: "830/2026") ou ""}.
 ${REGRAS}`);
     if (!j) throw new Error("json");
@@ -3954,7 +3965,7 @@ function fatDesenhar() {
       <button class="btn primary" type="button" id="fatCopiar">Copiar texto</button>
       ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Abrir o mapa em ${esc(propria || x._f)}!${esc(cel)}</a>` : ""}
       ${semIvaV != null ? `<span class="fat-siva" title="${semIvaEst ? "Não encontrei a base na fatura: calculado com IVA a 23 %. Confirme." : "Base tributável lida na fatura"}"><label for="fatSIva">Sem IVA${semIvaEst ? " (estimado)" : ""}</label><input id="fatSIva" value="${esc(fmtSemIva(semIvaV))}" readonly><button class="btn small" type="button" id="fatSIvaC">Copiar</button></span>` : ""}
-      ${!semChave() ? `<button class="btn${(!f.numero || !f.data || f.total == null) ? " primary" : " ghost"}" type="button" id="fatIA" title="Envia a imagem da 1.ª página ao Groq para ler os dados">Ler com IA</button>` : ""}
+      ${!semChave() ? `<button class="btn${(!f.numero || !f.data || f.total == null) ? " primary" : " ghost"}" type="button" id="fatIA" title="Envia a imagem da 1.ª e da última página ao Groq para ler os dados">Ler com IA</button>` : ""}
       <button class="btn ghost" type="button" id="fatOutra">Outra fatura</button>
     </div>
     ${propria ? `<p class="muted small">As faturas deste contrato registam-se na folha «${esc(propria)}»: a próxima vai na célula ${esc(cel)}.</p>` : x._f ? `<p class="muted small">No mapa: folha ${esc(x._f)}, linha ${esc(x._r || "?")}${x._fc ? `, coluna ${esc(x._fc)} (primeira «fatura» vazia)` : ""}.</p>` : ""}

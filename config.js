@@ -19,7 +19,7 @@ export const FIREBASE_CONFIG = {
 
 // Painel Power BI das reclamações do espaço público (link público «Publicar na Web»).
 // Para trocar de painel, basta mudar este link.
-export const POWERBI_URL = "https://app.powerbi.com/view?r=eyJrIjoiZGI3MGM4ZjItYzYwOC00YTEwLTg0ODctMDZjMmFmNDIwNzBiIiwidCI6Ijg1ZmYwZDc5LTI2YzQtNDQ5OS05MDg1LWQyZjEwOWFkZjE3YSIsImMiOjh9&pageName=cf552c686754b9ad0793";
+export const POWERBI_URL = "https://app.powerbi.com/view?r=eyJrIjoiNzhhOThlYTUtYWUxMy00MTdhLTgzNjktNzIwZjIzZDI2MWVjIiwidCI6Ijg1ZmYwZDc5LTI2YzQtNDQ5OS05MDg1LWQyZjEwOWFkZjE3YSIsImMiOjh9&pageName=a03925754becabc7ad83";
 
 // Mapas Excel partilhados (aba «Mapas»). Os ficheiros são privados: só abrem com a conta da Câmara e permissão no ficheiro.
 export const MAPAS = [

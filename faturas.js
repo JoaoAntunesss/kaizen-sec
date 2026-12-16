@@ -312,12 +312,21 @@ export function candidatosEmp(fat, a, linhas) {
     if (a.obra && chaveObra(x.obra) === a.obra) { p += 30; certo = true; }
     const s = semelhanca(fat.fornecedor, x.adj); p += s * 10;
     const lX = loteDe(x.des); if (lA && lX) p += lA === lX ? 8 : -8;
-    // palavras da designação, com tolerância a uma letra trocada ou em falta (e sem contar «de», «da», «do»…)
-    const ws = palavras(x.des).filter((w) => w.length >= 5); p += Math.min(8, ws.filter((w) => corpoW.some((c) => parecida(w, c))).length * 1.5);
+    // palavras da designação, com tolerância a uma letra trocada ou em falta (e sem contar «de», «da», «do»…):
+    // conta a parte da designação da fatura que está no mapa e a parte da do mapa que está na fatura
+    // (assim «Implementação de posturas… com obras de construção civil associadas, compreendendo…» perde para o nome igual ao da fatura)
+    const ws = palavras(x.des).filter((w) => w.length >= 4), fw = corpoW.filter((w) => w.length >= 4);
+    if (ws.length && fw.length) {
+      const naFat = fw.filter((w) => ws.some((c) => parecida(w, c))).length / fw.length;
+      const noMapa = ws.filter((w) => fw.some((c) => parecida(w, c))).length / ws.length;
+      p += naFat * 12 + noMapa * 10;
+    }
     if (x.est === "exec") p += 1;
     return { x, p, certo, s };
   }).filter((c) => c.certo || c.s >= 0.34 || c.p >= 6).sort((b, c) => c.p - b.p).slice(0, 15).map((c) => ({ ...c.x, _p: c.p, _certo: c.certo }));
 }
+// Texto do auto: dois pontos, «Auto em anexo…» e «EDOC…», cada um com a linha que vem a seguir por baixo (como no eDoc)
+export function textoAutoPontos(a, x) { const l = textoAuto(a, x).split("\n"); return [[l[0], l[1]], [l[2], l[3]]]; }
 export function textoAuto(a, x) {
   const des = a.designacao || x.des || "[designação da empreitada]";
   return [

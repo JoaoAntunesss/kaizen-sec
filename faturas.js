@@ -306,13 +306,14 @@ export function lerAuto(texto) {
 }
 // Empreitada do mapa: pelo n.º de obra; senão pela empresa, pelo lote e pelas palavras da designação
 export function candidatosEmp(fat, a, linhas) {
-  const lA = loteDe(a.designacao || fat.texto), corpo = norm(a.designacao || fat.texto || "");
+  const lA = loteDe(a.designacao || fat.texto), corpoW = palavras(a.designacao || fat.texto || "");
   return (linhas || []).map((x) => {
     let p = 0, certo = false;
     if (a.obra && chaveObra(x.obra) === a.obra) { p += 30; certo = true; }
     const s = semelhanca(fat.fornecedor, x.adj); p += s * 10;
     const lX = loteDe(x.des); if (lA && lX) p += lA === lX ? 8 : -8;
-    const ws = palavras(x.des).filter((w) => w.length >= 5); p += Math.min(8, ws.filter((w) => corpo.includes(w)).length * 1.5);
+    // palavras da designação, com tolerância a uma letra trocada ou em falta (e sem contar «de», «da», «do»…)
+    const ws = palavras(x.des).filter((w) => w.length >= 5); p += Math.min(8, ws.filter((w) => corpoW.some((c) => parecida(w, c))).length * 1.5);
     if (x.est === "exec") p += 1;
     return { x, p, certo, s };
   }).filter((c) => c.certo || c.s >= 0.34 || c.p >= 6).sort((b, c) => c.p - b.p).slice(0, 15).map((c) => ({ ...c.x, _p: c.p, _certo: c.certo }));

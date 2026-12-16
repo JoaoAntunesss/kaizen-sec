@@ -4,7 +4,7 @@ import { CONTACTOS_BASE } from "./contactos-base.js";
 import { MANUAL_BASE, AREAS_MANUAL, procedimentosRelevantes } from "./manual-base.js";
 import { lerValor, valorCompleto, fmtEuros, eurosPorExtenso } from "./extenso.js";
 import { lerMapa, lerAntigas, lerProprias, tipoMapa, indicadores, ESTADOS, ANO_INICIO, procurar, proximaFatura } from "./mapas-dados.js";
-import { lerFatura, candidatos, textoEdoc, avisos as avisosFatura, folhaPropria, juntarProprias, linkCelula, nomeProprio } from "./faturas.js";
+import { lerFatura, candidatos, textoEdoc, avisos as avisosFatura, folhaPropria, juntarProprias, linkCelula, nomeProprio, lerAuto, candidatosEmp, textoAuto } from "./faturas.js";
 const COL_EQUIPA = "kaizen_equipa";
 const COL_URGENTES = "kaizen_urgentes";
 const COL_MAPAS = "kaizen_mapas";
@@ -3807,6 +3807,7 @@ const fat = { dados: null, f: null, cands: [], i: 0 };
 function fatOuvirMapa() {
   if (fat.ouvido || !fb) return; fat.ouvido = true;
   fb.D.onValue(fb.D.ref(fb.db, `${COL_MAPAS_DADOS}/fornecimentos`), (snap) => { fat.dados = snap.val(); if (fat.f) fatDesenhar(); }, () => {});
+  fb.D.onValue(fb.D.ref(fb.db, `${COL_MAPAS_DADOS}/empreitadas`), (snap) => { fat.emp = snap.val(); if (fat.f && fat.f.auto) fatDesenhar(); }, () => {});
 }
 let tesseract = null;
 async function carregarTesseract() {
@@ -3888,7 +3889,7 @@ async function fatLer(f) {
   try {
     const t = await textoDaFatura(f);
     passo = "interpretar o texto da fatura";
-    fat.f = lerFatura(t); fat.f.ficheiro = f.name; fat.i = 0; fat.manual = null; fat.q = ""; fat.pq = "";
+    fat.f = lerFatura(t); fat.f.ficheiro = f.name; fat.f.auto = lerAuto(t); fat.i = 0; fat.manual = null; fat.q = ""; fat.pq = "";
     st.textContent = (!fat.f.numero || !fat.f.total) ? "Alguns dados não foram lidos: confira-os em «Dados lidos da fatura» ou use «Ler com IA»." : "";
     passo = "procurar o contrato no mapa";
     fatDesenhar();
@@ -3923,8 +3924,89 @@ ${REGRAS}`);
     fatDesenhar();
   } catch (e) { console.warn(e); st.textContent = erroGroq(e, "fatura"); st.className = "status err"; }
 }
+// Fatura de um auto de medição: empreitada do mapa de Empreitadas, texto do auto e botões para copiar o processo e o valor sem IVA
+function fatDesenharAuto() {
+  const res = $("fatRes"), f = fat.f, a = f.auto;
+  const arr = (v) => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.values(v) : []).filter(Boolean);
+  const linhas = arr(fat.emp && fat.emp.linhas);
+  fat.cands = candidatosEmp(f, a, linhas);
+  if (fat.manual) fat.cands = [{ ...fat.manual, _certo: false }, ...fat.cands.filter((c) => !(c._f === fat.manual._f && c._r === fat.manual._r))];
+  const x = fat.cands[fat.i] || {};
+  const texto = textoAuto(a, x);
+  const proc = x.obra || a.obra || "";
+  const semIvaEst = f.semIva == null && f.total != null, semIvaV = f.semIva != null ? f.semIva : f.total != null ? Math.round(f.total / 1.06 * 100) / 100 : null;
+  const mapa = [...(MAPAS || []), ...(est.mapas || [])].find((m) => /empreitada/i.test(m.nome || ""));
+  const link = mapa && x._f ? linkCelula(mapa.link, x._f, `A${x._r || 1}`) : "";
+  const av = [];
+  if (!linhas.length) av.push("O mapa de Empreitadas ainda não foi carregado na app (Mapas → Empreitadas → Carregar Excel): o EDOC da adjudicação fica por preencher.");
+  else if (!fat.cands.length) av.push("Não encontrei esta empreitada no mapa de Empreitadas. Pesquise abaixo pela obra, empresa ou designação.");
+  else if (!x._certo) av.push("A empreitada foi escolhida pela empresa e pela designação (o n.º de obra da fatura não bate com o mapa): confirme se é a certa.");
+  if (!a.auto) av.push("Não li o n.º do auto na fatura: corrija-o em «Dados lidos da fatura».");
+  if (x.edoc === undefined || !x.edoc) av.push("Falta o EDOC da adjudicação: confirme-o no mapa.");
+  const nC = fat.cands.length;
+  res.innerHTML = `
+    <div class="fat-nc"><strong>Auto de medição n.º ${esc(a.auto || "?")}</strong>${a.mes ? ` · ${esc(a.mes)}` : ""}${a.obra ? ` · Empreitada ${esc(a.obra)}` : ""}${a.contrato ? ` · Contrato n.º ${esc(a.contrato)}` : ""}</div>
+    ${x.gestor ? `<div class="fat-enviar">Enviar a: <strong>${esc(nomeProprio(x.gestor))}</strong><span class="muted small">gestor da empreitada</span></div>` : ""}
+    ${nC > 1 ? `<div class="fat-cands"><div class="fat-cands-h">Empreitada <span class="muted">· ${nC} possíveis${x._certo ? "" : ". Escolha a certa"}</span></div>
+      <div class="fat-cands-l" id="fatCands" role="radiogroup">${fat.cands.map((c, i) => `<button type="button" role="radio" aria-checked="${i === fat.i}" class="fat-cand${i === fat.i ? " on" : ""}" data-i="${i}"><span class="fc-t">${esc(corta(c.des || "", 110))}</span><span class="fc-m">${esc(corta(c.adj || "", 50))}${c.obra ? ` · Obra ${esc(c.obra)}` : ""}${c.edoc ? ` · ${esc(c.edoc)}` : ""}</span></button>`).join("")}</div></div>` : ""}
+    ${linhas.length ? `<div class="fat-procura"><label for="fatProcQ">${nC ? "Não é nenhuma destas? Pesquisar no mapa" : "Pesquisar a empreitada no mapa"}</label>
+      <input id="fatProcQ" class="fat-cands-q" type="search" placeholder="N.º de obra, empresa, EDOC ou designação" value="${esc(fat.pq || "")}" autocomplete="off"><div class="fat-cands-l" id="fatProcL"></div></div>` : ""}
+    ${av.length ? `<ul class="fat-avisos">${av.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+    <div class="fat-texto" id="fatTexto"><ul>${texto.split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>
+    <div class="fat-acts">
+      <button class="btn primary" type="button" id="fatCopiar">Copiar texto</button>
+      <span class="fat-siva" title="Processo da empreitada, para associar ao eDoc (não vai no texto)"><label for="fatProc">Processo</label><input id="fatProc" value="${esc(proc)}"><button class="btn small" type="button" id="fatProcC">Copiar</button></span>
+      ${semIvaV != null ? `<span class="fat-siva" title="${semIvaEst ? "Não encontrei a base na fatura: calculado com IVA a 6 %. Confirme." : "Base tributável lida na fatura"}"><label for="fatSIva">Sem IVA${semIvaEst ? " (estimado)" : ""}</label><input id="fatSIva" value="${esc(semIvaV.toFixed(2).replace(".", ","))}" readonly><button class="btn small" type="button" id="fatSIvaC">Copiar</button></span>` : ""}
+      ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Abrir o mapa em ${esc(x._f)}, linha ${esc(x._r || "?")}</a>` : ""}
+      <button class="btn ghost" type="button" id="fatOutra">Outra fatura</button>
+    </div>
+    <details><summary>Dados lidos da fatura (pode corrigir)</summary>
+      <div class="fat-dados">
+        <label>N.º do auto<input id="fatAuto" value="${esc(a.auto)}"></label>
+        <label>Designação<input id="fatDes" value="${esc(a.designacao)}"></label>
+        <label>Empresa<input id="fatForn" value="${esc(f.fornecedor)}"></label>
+        <label>N.º da fatura<input id="fatNum" value="${esc(f.numero)}"></label>
+        <label>Total com IVA (€)<input id="fatTot" value="${f.total != null ? f.total.toFixed(2) : ""}" inputmode="decimal"></label>
+        <label>Valor sem IVA (€)<input id="fatSemIva" value="${f.semIva != null ? f.semIva.toFixed(2) : ""}" inputmode="decimal"></label>
+      </div>
+      <button class="btn small" type="button" id="fatAtual">Atualizar o texto</button>
+      <button class="btn small ghost" type="button" id="fatNaoAuto">Não é um auto: tratar como fatura normal</button>
+    </details>`;
+  const st = (m, err) => { $("fatStatus").textContent = m; $("fatStatus").className = err ? "status err" : "status"; };
+  const copiar = async (id, msg) => { try { await navigator.clipboard.writeText($(id).value); st(msg($(id).value)); } catch { $(id).select(); } };
+  if ($("fatCands")) $("fatCands").onclick = (e) => { const b = e.target.closest(".fat-cand"); if (!b) return; fat.i = +b.dataset.i; fatDesenhar(); };
+  if ($("fatProcQ")) {
+    const procurar = () => {
+      const q = normCt($("fatProcQ").value || "").trim(); fat.pq = $("fatProcQ").value || ""; const L = $("fatProcL");
+      if (q.length < 2) { L.innerHTML = ""; return; }
+      const ws = q.split(/\s+/), achados = linhas.filter((c) => { const t = normCt([c.obra, c.adj, c.des, c.edoc, c.ano].filter(Boolean).join(" ")); return ws.every((w) => t.includes(w)); }).slice(0, 30);
+      L.innerHTML = achados.length ? achados.map((c, k) => `<button type="button" class="fat-cand" data-k="${k}"><span class="fc-t">${esc(corta(c.des || "", 110))}</span><span class="fc-m">${esc(corta(c.adj || "", 50))}${c.obra ? ` · Obra ${esc(c.obra)}` : ""}${c.edoc ? ` · ${esc(c.edoc)}` : ""}</span></button>`).join("") : `<p class="muted small">Nenhuma empreitada encontrada.</p>`;
+      L.onclick = (e) => { const b = e.target.closest(".fat-cand"); if (!b) return; fat.manual = achados[+b.dataset.k]; fat.i = 0; fat.pq = ""; fatDesenhar(); };
+    };
+    $("fatProcQ").oninput = procurar; if (fat.pq) procurar();
+  }
+  $("fatProcC").onclick = () => copiar("fatProc", (v) => `Processo copiado: ${v}`);
+  if ($("fatSIvaC")) $("fatSIvaC").onclick = () => copiar("fatSIva", (v) => `Valor sem IVA copiado: ${v} €`);
+  $("fatOutra").onclick = () => { fat.f = null; res.innerHTML = ""; $("fatFile").click(); };
+  $("fatNaoAuto").onclick = () => { fat.f.auto = null; fat.i = 0; fat.manual = null; fatDesenhar(); };
+  $("fatAtual").onclick = () => {
+    const n = (id) => { const v = parseFloat($(id).value.replace(",", ".")); return Number.isFinite(v) ? v : null; };
+    Object.assign(fat.f, { fornecedor: $("fatForn").value.trim(), numero: $("fatNum").value.trim(), total: n("fatTot"), semIva: n("fatSemIva") });
+    Object.assign(a, { auto: $("fatAuto").value.trim(), designacao: $("fatDes").value.trim() });
+    fat.i = 0; fatDesenhar();
+  };
+  $("fatCopiar").onclick = async () => {
+    const ls = textoAuto(a, x).split("\n"), html = `<ul style="list-style-type:circle">${ls.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
+    try {
+      if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([ls.join("\n")], { type: "text/plain" }) })]);
+      else await navigator.clipboard.writeText(ls.join("\n"));
+      st("Texto copiado. Cole-o na etapa do eDoc e associe o processo.");
+    } catch { st("Não consegui copiar: selecione o texto e use Ctrl+C.", true); }
+  };
+}
 function fatDesenhar() {
   const res = $("fatRes"), f = fat.f; if (!f) return;
+  if (f.auto) return fatDesenharAuto();
   const arr = (v) => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.values(v) : []).filter(Boolean);
   const linhas = juntarProprias([...arr(fat.dados && fat.dados.linhas), ...arr(fat.dados && fat.dados.antigas)], arr(fat.dados && fat.dados.proprias));
   fat.cands = candidatos(f, linhas);

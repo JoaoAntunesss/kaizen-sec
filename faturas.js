@@ -281,3 +281,48 @@ export function linkCelula(link, folha, celula) {
 }
 
 export const nomeProprio = (s) => String(s || "").toLowerCase().replace(/(^|\s)([a-zà-ú])/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E)\b/g, (w) => w.toLowerCase());
+
+// ---------------- Faturas de autos de medição (empreitadas) ----------------
+// «AUTO DE MEDIÇÃO Nº7 - OUTUBRO 2026», «Empreitada 84/25», «Contrato nº 51/2026»: a fatura é de um auto de uma empreitada.
+const chaveObra = (v) => { const m = String(v || "").match(/(\d{1,5})\s*\/\s*(\d{2,4})(?!\d)/); return m ? `${+m[1]}/${m[2].slice(-2)}` : ""; };
+const loteDe = (s) => (norm(s).match(/\blote\s*n?\.?\s*o?\s*(\d+)/) || [])[1] || "";
+export function lerAuto(texto) {
+  const t = String(texto || "").replace(/\r/g, "");
+  const ma = t.match(/auto\s+(?:de\s+)?medi[cç][aã]o\s*(?:n\.?\s*[º°o]?|n[uú]mero)?\s*[:.]?\s*(\d+)/i) || t.match(/\bauto\s*n\.?\s*[º°o]\s*(\d+)/i);
+  const me = t.match(/empreitada\s*(?:n\.?\s*[º°o]?)?\s*[:.]?\s*(\d{1,5}\s*\/\s*\d{2,4})/i);
+  if (!ma && !me) return null;
+  const a = { auto: ma ? ma[1] : "", obra: me ? chaveObra(me[1]) : "", contrato: (t.match(/contrato\s*(?:n\.?\s*[º°o]?)?\s*[:.]?\s*(\d{1,5}\s*\/\s*\d{4})/i) || [])[1] || "", designacao: "" };
+  a.mes = ((t.match(/auto\s+(?:de\s+)?medi[cç][aã]o[^\n]*?[-–]\s*([A-Za-zÀ-ú]+\s+\d{4})/i) || [])[1] || "").trim();
+  // designação: as linhas entre as referências (Empreitada, Contrato, EDOC, GOP) e a linha do auto
+  const ls = t.split("\n").map((l) => l.replace(/\s{2,}/g, " ").trim()).filter(Boolean);
+  const iA = ls.findIndex((l) => /auto\s+(?:de\s+)?medi[cç][aã]o/i.test(l));
+  if (iA > 0) {
+    let i0 = iA - 1; const ref = /empreitada\s*\d|contrato\s*n|^edoc\/|gop|econ[oó]mica|refer[eê]ncia|designa[cç][aã]o/i;
+    while (i0 >= 0 && !ref.test(ls[i0]) && iA - i0 <= 6) i0--;
+    const des = ls.slice(i0 + 1, iA).filter((l) => /[a-zà-ú]{3}/i.test(l) && !/qtd|pr\.?\s*unit|tx iva|total/i.test(l));
+    a.designacao = des.reduce((s, l) => !s ? l : /,$/.test(s) ? `${s} ${l}` : `${s} - ${l}`, "").slice(0, 300);
+  }
+  return a;
+}
+// Empreitada do mapa: pelo n.º de obra; senão pela empresa, pelo lote e pelas palavras da designação
+export function candidatosEmp(fat, a, linhas) {
+  const lA = loteDe(a.designacao || fat.texto), corpo = norm(a.designacao || fat.texto || "");
+  return (linhas || []).map((x) => {
+    let p = 0, certo = false;
+    if (a.obra && chaveObra(x.obra) === a.obra) { p += 30; certo = true; }
+    const s = semelhanca(fat.fornecedor, x.adj); p += s * 10;
+    const lX = loteDe(x.des); if (lA && lX) p += lA === lX ? 8 : -8;
+    const ws = palavras(x.des).filter((w) => w.length >= 5); p += Math.min(8, ws.filter((w) => corpo.includes(w)).length * 1.5);
+    if (x.est === "exec") p += 1;
+    return { x, p, certo, s };
+  }).filter((c) => c.certo || c.s >= 0.34 || c.p >= 6).sort((b, c) => c.p - b.p).slice(0, 15).map((c) => ({ ...c.x, _p: c.p, _certo: c.certo }));
+}
+export function textoAuto(a, x) {
+  const des = a.designacao || x.des || "[designação da empreitada]";
+  return [
+    `Auto em anexo  - Auto nº ${a.auto || "[n.º]"} - ${des}`,
+    `adjudicação tratada pelo:`,
+    `${String(x.edoc || "[EDOC da adjudicação]").trim()} - ${x.des || des}`,
+    `anexado nos "Outros Dados"`,
+  ].join("\n");
+}

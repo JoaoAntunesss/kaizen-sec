@@ -3953,7 +3953,7 @@ function fatDesenharAuto() {
     ${linhas.length ? `<div class="fat-procura"><label for="fatProcQ">${nC ? "Não é nenhuma destas? Pesquisar no mapa" : "Pesquisar a empreitada no mapa"}</label>
       <input id="fatProcQ" class="fat-cands-q" type="search" placeholder="N.º de obra, empresa, EDOC ou designação" value="${esc(fat.pq || "")}" autocomplete="off"><div class="fat-cands-l" id="fatProcL"></div></div>` : ""}
     ${av.length ? `<ul class="fat-avisos">${av.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
-    <div class="fat-texto" id="fatTexto"><ul>${texto.split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>
+    <div class="fat-texto" id="fatTexto"><ul><li>${texto.split("\n").map((l) => `<p style="margin:0 0 .55em">${esc(l)}</p>`).join("")}</li></ul></div>
     <div class="fat-acts">
       <button class="btn primary" type="button" id="fatCopiar">Copiar texto</button>
       <span class="fat-siva" title="N.º do Datalink da empreitada: pesquise o processo IE no eDoc por «Datalink: ${esc(dl || "N.º")}» para o associar (não vai no texto)"><label for="fatProc">Datalink</label><input id="fatProc" value="${esc(dl)}" placeholder="—"><button class="btn small" type="button" id="fatProcC">Copiar</button></span>
@@ -3997,7 +3997,7 @@ function fatDesenharAuto() {
     fat.i = 0; fatDesenhar();
   };
   $("fatCopiar").onclick = async () => {
-    const ls = textoAuto(a, x).split("\n"), html = `<ul style="list-style-type:circle">${ls.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
+    const ls = textoAuto(a, x).split("\n"), html = `<ul style="list-style-type:circle"><li>${ls.map((l) => esc(l)).join("<br><br>")}</li></ul>`;
     try {
       if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([ls.join("\n")], { type: "text/plain" }) })]);
       else await navigator.clipboard.writeText(ls.join("\n"));

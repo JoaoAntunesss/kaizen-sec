@@ -3912,7 +3912,7 @@ async function fatLerIA() {
     const k = Math.min(1, 1600 / Math.max(c.width, c.height)), r = document.createElement("canvas");
     r.width = Math.round(c.width * k); r.height = Math.round(c.height * k); r.getContext("2d").drawImage(c, 0, 0, r.width, r.height);
     const j = await groqVisao(r.toDataURL("image/jpeg", 0.85), `Isto é uma fatura dirigida ao Município de Matosinhos (NIF 501305912). Se a imagem tiver duas folhas lado a lado, são a primeira e a última da mesma fatura: o total está na última. Extrai os dados do FORNECEDOR que emitiu a fatura.
-Responde com JSON: {"fornecedor": nome da empresa emitente, "nif": NIF do emitente (9 dígitos, nunca 501305912), "numero": número da fatura tal como aparece (ex.: "FAO04 FO2604/2954"), "data": data de emissão em dd/mm/aaaa (não a de vencimento), "total": total a pagar com IVA como número com ponto decimal, "requisicao": n.º de requisição se existir (ex.: "830/2026") ou ""}.
+Responde com JSON: {"fornecedor": nome da empresa emitente, "nif": NIF do emitente (9 dígitos, nunca 501305912), "numero": número da fatura tal como aparece (ex.: "FAO04 FO2604/2954"), "data": data de emissão em dd/mm/aaaa (não a de vencimento), "total": total a pagar com IVA como número com ponto decimal, "requisicao": n.º de requisição se existir (ex.: "830/2026") ou "", "semIva": base tributável (total sem IVA) como número, "auto": n.º do auto de medição se for a fatura de um auto (ex.: "7") ou "", "empreitada": n.º da empreitada se existir (ex.: "84/25") ou "", "designacao": designação da obra/empreitada escrita na fatura, numa só linha, ou ""}.
 ${REGRAS}`);
     if (!j) throw new Error("json");
     const num = String(j.numero || "").trim().split(/\s+/).pop();
@@ -3922,6 +3922,15 @@ ${REGRAS}`);
       numero: num || fat.f.numero, data: /^\d{2}\/\d{2}\/\d{4}$/.test(j.data || "") ? j.data : fat.f.data,
       total: Number.isFinite(tot) ? Math.round(tot * 100) / 100 : fat.f.total, requisicao: j.requisicao || fat.f.requisicao,
     });
+    const siv = typeof j.semIva === "number" ? j.semIva : parseFloat(String(j.semIva || "").replace(/[^\d,.-]/g, "").replace(/\.(?=\d{3}\b)/g, "").replace(",", "."));
+    if (Number.isFinite(siv) && fat.f.semIva == null) fat.f.semIva = Math.round(siv * 100) / 100;
+    // fatura de um auto de medição: completa (ou descobre) o n.º do auto, a empreitada e a designação
+    if (j.auto || j.empreitada || fat.f.auto) {
+      const au = fat.f.auto || (fat.f.auto = { auto: "", obra: "", contrato: "", designacao: "", mes: "" });
+      if (!au.auto && j.auto) au.auto = String(j.auto).replace(/\D/g, "");
+      if (!au.obra && j.empreitada) { const m = String(j.empreitada).match(/(\d{1,5})\s*\/\s*(\d{2,4})/); if (m) au.obra = `${+m[1]}/${m[2].slice(-2)}`; }
+      if (!au.designacao && j.designacao) au.designacao = String(j.designacao).replace(/\s+/g, " ").trim().slice(0, 300);
+    }
     fat.i = 0; st.textContent = "Dados lidos com IA: confirme-os antes de copiar.";
     fatDesenhar();
   } catch (e) { console.warn(e); st.textContent = erroGroq(e, "fatura"); st.className = "status err"; }
@@ -3961,6 +3970,7 @@ function fatDesenharAuto() {
       <span class="fat-siva" title="N.º do Datalink da empreitada: pesquise o processo IE no eDoc por «Datalink: ${esc(dl || "N.º")}» para o associar (não vai no texto)"><label for="fatProc">Datalink</label><input id="fatProc" value="${esc(dl)}" placeholder="—"><button class="btn small" type="button" id="fatProcC">Copiar</button></span>
       ${semIvaV != null ? `<span class="fat-siva" title="${semIvaEst ? "Não encontrei a base na fatura: calculado com IVA a 6 %. Confirme." : "Base tributável lida na fatura"}"><label for="fatSIva">Sem IVA${semIvaEst ? " (estimado)" : ""}</label><input id="fatSIva" value="${esc(semIvaV.toFixed(2).replace(".", ","))}" readonly><button class="btn small" type="button" id="fatSIvaC">Copiar</button></span>` : ""}
       ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Abrir o mapa em ${esc(x._f)}, linha ${esc(x._r || "?")}</a>` : ""}
+      ${!semChave() ? `<button class="btn${(!a.auto || !a.designacao || f.total == null) ? " primary" : " ghost"}" type="button" id="fatIA" title="Envia a imagem da 1.ª e da última página ao Groq para ler os dados">Ler com IA</button>` : ""}
       <button class="btn ghost" type="button" id="fatOutra">Outra fatura</button>
     </div>
     <details><summary>Dados lidos da fatura (pode corrigir)</summary>
@@ -3991,6 +4001,7 @@ function fatDesenharAuto() {
   $("fatProcC").onclick = () => copiar("fatProc", (v) => `N.º do Datalink copiado: ${v}. Pesquise o processo IE no eDoc e associe-o.`);
   if ($("fatSIvaC")) $("fatSIvaC").onclick = () => copiar("fatSIva", (v) => `Valor sem IVA copiado: ${v} €`);
   $("fatOutra").onclick = () => { fat.f = null; res.innerHTML = ""; $("fatFile").click(); };
+  if ($("fatIA")) $("fatIA").onclick = fatLerIA;
   $("fatNaoAuto").onclick = () => { fat.f.auto = null; fat.i = 0; fat.manual = null; fatDesenhar(); };
   $("fatAtual").onclick = () => {
     const n = (id) => { const v = parseFloat($(id).value.replace(",", ".")); return Number.isFinite(v) ? v : null; };

@@ -325,7 +325,5 @@ export function textoAuto(a, x) {
     `adjudicação tratada pelo:`,
     `${String(x.edoc || "[EDOC da adjudicação]").trim()} - ${des}`,
     `anexado nos "Outros Dados"`,
-    `• dado conhecimento ao grupo DMAF_DF_DC_Facturacao_Processamento`,
-    `Nota: Indicar no ato de conferência a(s) ficha(s) atividade (ver ficheiro em T:) com os valores respetivos para permitir a afetação do custo. Na ausência desta informação o EDOC será devolvido.`,
   ].join("\n");
 }

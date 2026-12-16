@@ -3933,7 +3933,7 @@ function fatDesenharAuto() {
   if (fat.manual) fat.cands = [{ ...fat.manual, _certo: false }, ...fat.cands.filter((c) => !(c._f === fat.manual._f && c._r === fat.manual._r))];
   const x = fat.cands[fat.i] || {};
   const texto = textoAuto(a, x);
-  const proc = x.obra || a.obra || "";
+  const dl = String(x.dl || "").trim();
   const semIvaEst = f.semIva == null && f.total != null, semIvaV = f.semIva != null ? f.semIva : f.total != null ? Math.round(f.total / 1.06 * 100) / 100 : null;
   const mapa = [...(MAPAS || []), ...(est.mapas || [])].find((m) => /empreitada/i.test(m.nome || ""));
   const link = mapa && x._f ? linkCelula(mapa.link, x._f, `A${x._r || 1}`) : "";
@@ -3943,6 +3943,7 @@ function fatDesenharAuto() {
   else if (!x._certo) av.push("A empreitada foi escolhida pela empresa e pela designação (o n.º de obra da fatura não bate com o mapa): confirme se é a certa.");
   if (!a.auto) av.push("Não li o n.º do auto na fatura: corrija-o em «Dados lidos da fatura».");
   if (x.edoc === undefined || !x.edoc) av.push("Falta o EDOC da adjudicação: confirme-o no mapa.");
+  if (linhas.length && fat.cands.length && !dl) av.push(linhas.some((c) => c.dl) ? "Esta empreitada não tem o n.º do Datalink no mapa." : "O n.º do Datalink ainda não está nos dados da app: volte a carregar o Excel do mapa de Empreitadas (Mapas → Empreitadas) para a app ler a coluna «Data link».");
   const nC = fat.cands.length;
   res.innerHTML = `
     <div class="fat-nc"><strong>Auto de medição n.º ${esc(a.auto || "?")}</strong>${a.mes ? ` · ${esc(a.mes)}` : ""}${a.obra ? ` · Empreitada ${esc(a.obra)}` : ""}${a.contrato ? ` · Contrato n.º ${esc(a.contrato)}` : ""}</div>
@@ -3955,7 +3956,7 @@ function fatDesenharAuto() {
     <div class="fat-texto" id="fatTexto"><ul>${texto.split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>
     <div class="fat-acts">
       <button class="btn primary" type="button" id="fatCopiar">Copiar texto</button>
-      <span class="fat-siva" title="Processo da empreitada, para associar ao eDoc (não vai no texto)"><label for="fatProc">Processo</label><input id="fatProc" value="${esc(proc)}"><button class="btn small" type="button" id="fatProcC">Copiar</button></span>
+      <span class="fat-siva" title="N.º do Datalink da empreitada: pesquise o processo IE no eDoc por «Datalink: ${esc(dl || "N.º")}» para o associar (não vai no texto)"><label for="fatProc">Datalink</label><input id="fatProc" value="${esc(dl)}" placeholder="—"><button class="btn small" type="button" id="fatProcC">Copiar</button></span>
       ${semIvaV != null ? `<span class="fat-siva" title="${semIvaEst ? "Não encontrei a base na fatura: calculado com IVA a 6 %. Confirme." : "Base tributável lida na fatura"}"><label for="fatSIva">Sem IVA${semIvaEst ? " (estimado)" : ""}</label><input id="fatSIva" value="${esc(semIvaV.toFixed(2).replace(".", ","))}" readonly><button class="btn small" type="button" id="fatSIvaC">Copiar</button></span>` : ""}
       ${link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Abrir o mapa em ${esc(x._f)}, linha ${esc(x._r || "?")}</a>` : ""}
       <button class="btn ghost" type="button" id="fatOutra">Outra fatura</button>
@@ -3985,7 +3986,7 @@ function fatDesenharAuto() {
     };
     $("fatProcQ").oninput = procurar; if (fat.pq) procurar();
   }
-  $("fatProcC").onclick = () => copiar("fatProc", (v) => `Processo copiado: ${v}`);
+  $("fatProcC").onclick = () => copiar("fatProc", (v) => `N.º do Datalink copiado: ${v}. Pesquise o processo IE no eDoc e associe-o.`);
   if ($("fatSIvaC")) $("fatSIvaC").onclick = () => copiar("fatSIva", (v) => `Valor sem IVA copiado: ${v} €`);
   $("fatOutra").onclick = () => { fat.f = null; res.innerHTML = ""; $("fatFile").click(); };
   $("fatNaoAuto").onclick = () => { fat.f.auto = null; fat.i = 0; fat.manual = null; fatDesenhar(); };

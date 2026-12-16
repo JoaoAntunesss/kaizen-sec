@@ -27,6 +27,7 @@ export const MAPAS = [
   { nome: "DC - Mapa de Empreitadas", link: "https://cmmat.sharepoint.com/:x:/s/Empreitadas/IQBZiAwwGN5lSIW5D6MFjH9uAQiZ8d07LHFCapRI2DYOLKM?e=gWt00L" },
   { nome: "Registo de Acidentes", link: "https://cmmat-my.sharepoint.com/:x:/g/personal/carla_ferreira_cm-matosinhos_pt/IQDHXM7XF1geRKsGKHletPfmAZCggGEdKM9qfj03tvBwPjk?e=Ami7V7" },
   { nome: "Controlo LIVRO DE RECLAMAÇÕES", link: "https://cmmat-my.sharepoint.com/:x:/g/personal/cristina_delca_cm-matosinhos_pt/IQCS2f6TBYepT703diw8H1mLAaXY2bsj1H2RRebIyhDLoj8?e=obLOig" },
+  { nome: "Mapa de Registo RCL – Conservação", link: "https://cmmat-my.sharepoint.com/:x:/g/personal/joao_antunes_cm-matosinhos_pt/cQpLNgmZuX4lQ7X2eBytL-3dEgUDXkbtwHyj0XIfcTOpbNSP3Q" },
 ];
 
 // Nós no Realtime Database (separados dos do Freezer).

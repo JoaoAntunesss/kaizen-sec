@@ -57,7 +57,7 @@ function estadoCod(s) {
 
 const COLS = {
   empreitadas: {
-    edoc: /^edoc$/, dl: /^data ?link/, div: /^divisao/, obra: /^n\.o de obra/, des: /^designacao/, gestor: /^gestor/, fisc: /fiscalizacao/, adj: /^adjudicatario/,
+    edoc: /^edoc$/, dl: /^data ?link/, div: /^divisao/, obra: /^n\.?\s*[oº°]\.?\s*(de )?obra/, des: /^designacao/, gestor: /^gestor/, fisc: /fiscalizacao/, adj: /^adjudicatario/,
     dCont: /data da contratualizacao/, valor: /valor s\/ ?iva/, valorIva: /valor c\/ ?iva/, prazo: /^prazo/, cons: /^consignacao/, concl: /^conclusao/,
     estado: /ponto de situacao/, obs: /^observac/, eRp: /edoc da rp/, rp: /auto de rp/, a1: /auto do 1/, e1: /edoc da 1/, a2: /auto do 2/, e2: /edoc da 2/, a3: /auto do 3/, e3: /edoc da 3/,
     a4: /auto do 4/, e4: /edoc da 4/, a5: /auto do 5/, e5: /edoc da 5/, rd: /auto de rd/, eRd: /edoc da rd/,
@@ -72,11 +72,12 @@ const DATAS = new Set(["dCont", "cons", "concl", "rp", "a1", "a2", "a3", "a4", "
 const NUMS = new Set(["valor", "valorIva", "prazo", "fat", "porFat"]);
 
 // Lê as folhas anuais (a partir de ANO_INICIO) e devolve as linhas normalizadas.
-export function lerMapa(folhas, tipo = tipoMapa(folhas), desde = ANO_INICIO) {
+export function lerMapa(folhas, tipo = tipoMapa(folhas), desde = ANO_INICIO, todas = false) {
   const mapa = COLS[tipo]; if (!mapa) return { tipo: "", linhas: [], folhas: [] };
   const linhas = [], usadas = [];
   for (const f of folhas) {
-    const ano = anoFolha(f.nome); if (!ano || ano < desde) continue;
+    // «todas»: também as folhas sem ano no nome (obras de todas as folhas, para a ferramenta das faturas de autos)
+    const ano = anoFolha(f.nome); if (todas ? (ano && ano < desde) : (!ano || ano < desde)) continue;
     const h = f.rows.findIndex((r) => r.some((c) => /^designacao$/.test(norm(c)))); if (h < 0) continue;
     const cab = f.rows[h].map(norm), idx = {};
     for (const [k, rx] of Object.entries(mapa)) { const i = cab.findIndex((c, j) => c && rx.test(c) && !Object.values(idx).includes(j)); if (i >= 0) idx[k] = i; }

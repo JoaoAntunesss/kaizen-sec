@@ -2949,11 +2949,13 @@ $("mpFicheiro").addEventListener("change", async (e) => {
     // contratos de anos anteriores (2023…) ficam à parte: não entram nos painéis, só servem para encontrar o contrato de uma fatura
     const antigas = t === "fornecimentos" ? [...lerMapa(folhas, t, 2019).linhas.filter((x) => x.ano < ANO_INICIO), ...lerAntigas(folhas)] : [];
     const proprias = t === "fornecimentos" ? lerProprias(folhas) : [];
-    const reg = { linhas: r.linhas, antigas, proprias, folhas: r.folhas, todas: folhas.map((x) => x.nome), prox, ficheiro: f.name.slice(0, 120), carregadoPor: euNome() || quem(), carregadoEm: new Date().toISOString() };
+    // empreitadas: as obras de todas as folhas (anos anteriores e folhas sem ano) servem para as faturas de autos
+    const outras = t === "empreitadas" ? lerMapa(folhas, t, 0, true).linhas.filter((x) => !(x.ano >= ANO_INICIO)) : [];
+    const reg = { linhas: r.linhas, antigas, proprias, outras, folhas: r.folhas, todas: folhas.map((x) => x.nome), prox, ficheiro: f.name.slice(0, 120), carregadoPor: euNome() || quem(), carregadoEm: new Date().toISOString() };
     if (!fb) throw new Error("fb");
     await fb.D.set(fb.D.ref(fb.db, `${COL_MAPAS_DADOS}/${t}`), reg);
     mp.dados[t] = reg; mp.ano = "";
-    st.textContent = `Carregadas ${r.linhas.length} linhas (${r.folhas.join(", ")}).`;
+    st.textContent = `Carregadas ${r.linhas.length} linhas (${r.folhas.join(", ")})${outras.length ? ` e mais ${outras.length} obras de outras folhas, para as faturas de autos` : ""}.`;
     desenharPainelMapa();
   } catch { st.textContent = "Não consegui ler ou guardar o ficheiro. Confirme que é .xlsx e que tem internet."; st.className = "status err"; }
 });
@@ -3928,7 +3930,7 @@ ${REGRAS}`);
 function fatDesenharAuto() {
   const res = $("fatRes"), f = fat.f, a = f.auto;
   const arr = (v) => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.values(v) : []).filter(Boolean);
-  const linhas = arr(fat.emp && fat.emp.linhas);
+  const linhas = [...arr(fat.emp && fat.emp.linhas), ...arr(fat.emp && fat.emp.outras)];
   fat.cands = candidatosEmp(f, a, linhas);
   if (fat.manual) fat.cands = [{ ...fat.manual, _certo: false }, ...fat.cands.filter((c) => !(c._f === fat.manual._f && c._r === fat.manual._r))];
   const x = fat.cands[fat.i] || {};

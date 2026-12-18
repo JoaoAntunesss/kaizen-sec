@@ -1160,5 +1160,5 @@ html.neve-pa, html.neve-pa *{cursor:url("data:image/svg+xml,%3Csvg xmlns='http:/
 .dlg-tut .dlg-in{overflow:auto}
 .dlg-tut h3{font-size:1rem;margin:.6rem 0 .2rem}
 .dlg-tut ol{padding-left:1.3rem;display:flex;flex-direction:column;gap:.3rem;margin:0}
-.dlg-acts{display:flex;justify-content:flex-end;position:sticky;bottom:0;background:var(--surface);padding-top:8px}
+.dlg-acts{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;position:sticky;bottom:0;background:var(--surface);padding-top:8px}
 #dlgTutTemasT:focus{outline:none}

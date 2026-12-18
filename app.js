@@ -93,7 +93,10 @@ async function tutorialTemas() {
     const ajuda = document.querySelector(".temas-ajuda");
     $("dlgTutTemasCorpo").innerHTML = ajuda ? [...ajuda.children].filter((e) => e.tagName !== "SUMMARY").map((e) => e.outerHTML).join("") : "";
     const d = $("dlgTutTemas");
-    d.addEventListener("close", () => { fb.D.set(r, new Date().toISOString()).catch(() => {}); const p = document.querySelector(".temas-panel"); if (p && !$("vPainel").hidden) p.scrollIntoView({ behavior: "smooth", block: "start" }); }, { once: true });
+    d.addEventListener("close", () => {
+      fb.D.set(r, new Date().toISOString()).catch(() => {});
+      if (d.returnValue === "ver") { mostrar("vPainel"); setTimeout(() => { const p = document.querySelector(".temas-panel"); if (p) p.scrollIntoView({ behavior: "smooth", block: "start" }); }, 200); }
+    }, { once: true });
     if (!d.open) { d.showModal(); d.querySelector(".dlg-in").scrollTop = 0; }
   } catch { tutTemasFeito = false; }
 }
@@ -148,6 +151,7 @@ async function iniciarFirebase() {
     $("btnMestreAbrir").hidden = false; olaMestre();
     if ($("vLogin").hidden === false || $("vConfig").hidden === false || VISTAS.every((v) => $(v).hidden)) abrirDiario();
     subscrever();
+    setTimeout(tutorialTemas, 1500); // tutorial da chefia: aparece logo ao abrir a app
     if (est.urgentes) desenharUrgentes();
     desenharHist();
     carregarFundo();

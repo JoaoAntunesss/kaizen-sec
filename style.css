@@ -1138,3 +1138,21 @@ html.neve-pa, html.neve-pa *{cursor:url("data:image/svg+xml,%3Csvg xmlns='http:/
 .tds-pb{height:8px;border-radius:6px;background:var(--line);overflow:hidden}.tds-pb i{display:block;height:100%;border-radius:6px;background:#7fb0e0}
 .tds-pl.lider .tds-pb i{background:linear-gradient(90deg,#e8b84a,#f0c766)}.tds-pl.lider .tds-pn{font-weight:700}
 @container (max-width:620px){.tds-cab{padding-right:28px;row-gap:4px}.tds-chev{position:absolute;right:0;top:0}.tds-res,.tds-cab .tds-sem{flex-basis:100%;margin-left:0}.tds-min .tds-cab .tds-sem{display:none}}
+
+/* Assuntos para a próxima reunião */
+.temas-add{display:flex;gap:.6rem;align-items:flex-start}
+.temas-add textarea{flex:1;min-width:0;resize:vertical;font:inherit}
+.temas-lista{margin:.6rem 0 0;padding-left:1.4rem;display:flex;flex-direction:column;gap:.45rem}
+.temas-lista li{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .6rem}
+.temas-lista li.empty{list-style:none;margin-left:-1.4rem}
+.tema-t{flex:1 1 60%;min-width:0;overflow-wrap:anywhere}
+.tema-m{font-size:.82em;opacity:.7}
+.tema-chk{display:flex;gap:.6rem;align-items:flex-start;padding:.45rem 0;border-bottom:1px solid rgba(127,127,127,.2)}
+.tema-chk input{margin-top:.25rem;width:1.15rem;height:1.15rem;flex:none}
+.tema-chk>span{display:flex;flex-direction:column;gap:.1rem}
+.temas-ajuda{margin-top:.9rem}
+.temas-ajuda summary{cursor:pointer;font-weight:600}
+.temas-ajuda h3{font-size:1rem;margin:.9rem 0 .3rem}
+.temas-ajuda ol{padding-left:1.3rem;display:flex;flex-direction:column;gap:.3rem}
+.temas-feitos{padding-left:1.3rem;margin:.2rem 0 .9rem}
+@media (max-width:640px){.temas-add{flex-direction:column;align-items:stretch}}

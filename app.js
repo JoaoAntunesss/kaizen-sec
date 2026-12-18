@@ -11,6 +11,7 @@ const COL_MAPAS = "kaizen_mapas";
 const COL_REGRAS = "kaizen_regras";
 const COL_CONTACTOS = "kaizen_contactos";
 const COL_RECADOS = "kaizen_recados";
+const COL_TEMAS = "kaizen_temas"; // assuntos a levar à próxima reunião Kaizen
 const COL_HORARIO = "kaizen_horario";
 const COL_HIST = "kaizen_historico";
 const COL_MANUAL = "kaizen_manual";
@@ -40,7 +41,7 @@ const semanaISO = (s) => { const d = new Date(s + "T12:00:00"); if (isNaN(d)) re
 const colIdx = (c) => Math.max(0, COLS.indexOf(colNorm(c)));
 const emAtraso = (t, ref) => t.coluna !== "Concluído" && isoData(t.prazo) && t.prazo < ref;
 
-const est = { user: null, urgentes: [], mapas: [], reunioes: [], abertaId: null, tab: "presencas", editId: null, fotos: {}, linhas: [], pres: {}, stream: null };
+const est = { user: null, urgentes: [], mapas: [], reunioes: [], abertaId: null, tab: "presencas", editId: null, fotos: {}, linhas: [], pres: {}, stream: null, temas: [], temasSel: new Set() };
 const TIPOS_FOTO = { postits: "quadro de post-its", presencas: "folha de presenças", acoes: "folha de ações", notas: "folha de apontamentos" };
 const temFotoDe = (r, k) => !!((r.fotos && r.fotos[k]) || (k === "postits" && r.temFoto));
 let fb = null;
@@ -175,6 +176,7 @@ function subscrever() {
   }, () => {});
   lerLista(COL_CONTACTOS, "contactos", () => desenharContactos());
   lerLista(COL_RECADOS, "recados", () => desenharEquipaHoje());
+  lerLista(COL_TEMAS, "temas", () => { desenharTemas(); if (!$("vRegistar").hidden) desenharTemasReg(); });
   D.onValue(D.query(D.ref(db, COL_HIST), D.limitToLast(2000)), (snap) => { est.hist = Object.entries(snap.val() || {}).map(([id, h]) => ({ id, ...h })); desenharHist(); avisosDoHistorico(est.hist); }, () => {});
   lerLista(COL_MANUAL, "manualBD", () => desenharManual());
   D.onValue(D.ref(db, COL_HORARIO), (snap) => { const v = snap.val() || {}; est.horario = { equipas: v.equipas || {}, dias: v.dias || {} }; desenharHorario(); desenharEquipaHoje(); }, () => {});
@@ -401,7 +403,8 @@ function desenharReuniao() {
   $("pAcoes").innerHTML += blocoFoto(r, "acoes");
 
   // Apontamentos
-  $("pNotas").innerHTML = (r.notas ? `<p class="notes">${esc(r.notas)}</p>` : `<p class="empty">Sem apontamentos. Use «Editar» para os escrever.</p>`) + blocoFoto(r, "notas");
+  const temasR = (est.temas || []).filter((t) => t.reuniao === r.id);
+  $("pNotas").innerHTML = (temasR.length ? `<h3 class="h3">Assuntos abordados</h3><ul class="temas-feitos">${temasR.map((t) => `<li>${esc(t.texto)} <span class="tema-m">${esc(t.por || "")}</span></li>`).join("")}</ul>` : "") + (r.notas ? `<p class="notes">${esc(r.notas)}</p>` : `<p class="empty">Sem apontamentos. Use «Editar» para os escrever.</p>`) + blocoFoto(r, "notas");
   document.querySelectorAll("details[data-foto]").forEach((d) => d.addEventListener("toggle", () => { if (d.open) carregarFoto(r.id, d.dataset.foto, d.querySelector(".fbox")); }, { once: true }));
 }
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => { est.tab = b.dataset.tab; desenharReuniao(); }));
@@ -468,9 +471,47 @@ $("btnPrintPres").addEventListener("click", () => imprimir("pres"));
 $("btnPrintA4").addEventListener("click", () => imprimir("a4"));
 $("btnPrintA3").addEventListener("click", () => imprimir("a3"));
 
+/* ---------------- Assuntos para a próxima reunião ---------------- */
+const dataCurta = (iso) => { try { return new Date(iso).toLocaleDateString("pt-PT"); } catch { return ""; } };
+function desenharTemas() {
+  const L = $("temasLista"); if (!L) return;
+  const pend = (est.temas || []).filter((t) => !t.reuniao).sort((x, y) => String(x.criadoEm).localeCompare(String(y.criadoEm)));
+  $("temasSub").textContent = pend.length ? `${pend.length} por falar` : "";
+  L.innerHTML = pend.length ? pend.map((t) => `<li><span class="tema-t">${esc(t.texto)}</span><span class="tema-m">${esc(t.por || "")}${t.criadoEm ? ` · ${esc(dataCurta(t.criadoEm))}` : ""}</span>${(est.admin || (t.porEmail && est.user && t.porEmail === est.user.email)) ? `<button class="btn small ghost" type="button" data-tema-apagar="${esc(t.id)}">Apagar</button>` : ""}</li>`).join("") : `<li class="empty">Ainda não há assuntos para a próxima reunião.</li>`;
+}
+$("temaAdd").addEventListener("click", async () => {
+  const txt = $("temaTxt").value.trim(), st = $("temaStatus");
+  if (!txt) { st.textContent = "Escreva o assunto primeiro."; st.className = "status err"; return; }
+  try {
+    await fb.D.push(fb.D.ref(fb.db, COL_TEMAS), { texto: txt.slice(0, 500), por: euNome() || quem(), porEmail: (est.user && est.user.email) || "", criadoEm: new Date().toISOString() });
+    $("temaTxt").value = ""; st.textContent = "Assunto acrescentado."; st.className = "status";
+  } catch { st.textContent = "Não consegui guardar. Verifique a internet e tente outra vez."; st.className = "status err"; }
+});
+$("temasLista").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-tema-apagar]"); if (!b) return;
+  if (!confirmarSimples(b)) return;
+  try { await fb.D.remove(fb.D.ref(fb.db, `${COL_TEMAS}/${b.dataset.temaApagar}`)); } catch {}
+});
+// pede um segundo toque antes de apagar (sem janelas do browser)
+function confirmarSimples(b) {
+  if (b.dataset.conf) return true;
+  b.dataset.conf = "1"; const t = b.textContent; b.textContent = "Confirmar"; b.classList.add("danger");
+  setTimeout(() => { if (b.isConnected) { delete b.dataset.conf; b.textContent = t; b.classList.remove("danger"); } }, 3000);
+  return false;
+}
+// no registo: os assuntos por falar e os que já ficaram ligados a esta reunião
+function desenharTemasReg() {
+  const ts = (est.temas || []).filter((t) => !t.reuniao || (est.editId && t.reuniao === est.editId)).sort((x, y) => String(x.criadoEm).localeCompare(String(y.criadoEm)));
+  $("regTemasBox").hidden = !ts.length;
+  $("regTemas").innerHTML = ts.map((t) => `<label class="tema-chk"><input type="checkbox" data-tema="${esc(t.id)}"${est.temasSel.has(t.id) ? " checked" : ""}><span><span class="tema-t">${esc(t.texto)}</span><span class="tema-m">${esc(t.por || "")}${t.criadoEm ? ` · ${esc(dataCurta(t.criadoEm))}` : ""}</span></span></label>`).join("");
+}
+$("regTemas").addEventListener("change", (e) => { const c = e.target.closest("[data-tema]"); if (!c) return; if (c.checked) est.temasSel.add(c.dataset.tema); else est.temasSel.delete(c.dataset.tema); });
+
 /* ---------------- Registar / editar ---------------- */
 function abrirRegisto(r) {
   est.editId = r ? r.id : null;
+  est.temasSel = new Set((est.temas || []).filter((t) => r && t.reuniao === r.id).map((t) => t.id));
+  desenharTemasReg();
   est.fotos = {};
   for (const id of ["presStatus", "acoesStatus", "notasStatus"]) { $(id).textContent = ""; $(id).className = "status"; }
   $("regTitle").textContent = r ? "Editar reunião" : "Registar reunião";
@@ -3272,6 +3313,13 @@ $("btnGuardar").addEventListener("click", async () => {
       criadoPor: ant?.criadoPor || est.user.email || "", criadoEm: ant?.criadoEm || agora,
       atualizadoPor: est.user.email || "", atualizadoEm: agora
     });
+    // assuntos marcados ficam ligados a esta reunião e saem da lista; os desmarcados voltam à lista
+    const upd = {};
+    for (const t of est.temas || []) {
+      if (est.temasSel.has(t.id) && t.reuniao !== ref.key) { upd[`${t.id}/reuniao`] = ref.key; upd[`${t.id}/abordadoEm`] = data; }
+      else if (!est.temasSel.has(t.id) && t.reuniao === ref.key) { upd[`${t.id}/reuniao`] = null; upd[`${t.id}/abordadoEm`] = null; }
+    }
+    if (Object.keys(upd).length) await D.update(D.ref(db, COL_TEMAS), upd);
     const novasFotos = Object.fromEntries(Object.entries(est.fotos).filter(([, v]) => v));
     if (Object.keys(novasFotos).length) await D.update(D.ref(db, COL_FOTOS + "/" + ref.key), novasFotos);
     abrirReuniao(ref.key, "postits");

@@ -92,6 +92,39 @@
     </div>
     <p class="notice-ano" id="anoAviso" hidden></p>
 
+    <div class="panel temas-panel">
+      <div class="panel-head"><h2>Assuntos para a próxima reunião</h2><span class="sub" id="temasSub"></span></div>
+      <p class="muted small">Qualquer pessoa da equipa pode deixar aqui um assunto. Ao registar a reunião, marcam-se os que foram falados e saem desta lista.</p>
+      <div class="temas-add">
+        <label class="vh" for="temaTxt">Novo assunto</label>
+        <textarea id="temaTxt" rows="2" maxlength="500" placeholder="Ex.: rever o prazo das respostas às reclamações"></textarea>
+        <button class="btn primary" id="temaAdd" type="button">Acrescentar</button>
+      </div>
+      <p class="status" id="temaStatus"></p>
+      <ol class="temas-lista" id="temasLista"></ol>
+      <details class="temas-ajuda">
+        <summary>Como se faz: registar uma reunião e acrescentar assuntos</summary>
+        <h3>Acrescentar um assunto para a próxima reunião</h3>
+        <ol>
+          <li>Abra o separador <strong>Reuniões Kaizen</strong>.</li>
+          <li>Em <strong>Assuntos para a próxima reunião</strong>, escreva o assunto na caixa.</li>
+          <li>Carregue em <strong>Acrescentar</strong>. O assunto fica na lista, com o seu nome e a data, e todos o veem.</li>
+          <li>Para tirar um assunto que já não interessa, carregue em <strong>Apagar</strong> (só quem o escreveu ou o administrador).</li>
+        </ol>
+        <h3>Registar a reunião</h3>
+        <ol>
+          <li>No fim da reunião, carregue em <strong>Registar reunião</strong> (no telemóvel, é o botão redondo em baixo, à direita; no computador, está no topo).</li>
+          <li>Confirme a <strong>data</strong> e a <strong>semana</strong>.</li>
+          <li><strong>Assuntos a abordar:</strong> marque os assuntos da lista que foram falados.</li>
+          <li><strong>1. Presenças:</strong> marque quem esteve (ou «Todos presentes»), ou fotografe a folha de presenças.</li>
+          <li><strong>2. Post-its do quadro:</strong> carregue em «Abrir câmara» e «Tirar foto» ao quadro inteiro (ou «Escolher da galeria»). A app lê os post-its; confirme e corrija as tarefas. Também pode fotografar a folha de ações ou acrescentar tarefas à mão.</li>
+          <li><strong>3. Apontamentos:</strong> escreva o que foi decidido, ou fotografe os apontamentos.</li>
+          <li>Carregue em <strong>Guardar reunião</strong>. A reunião aparece na lista «Reuniões» e os assuntos marcados saem da lista de assuntos.</li>
+        </ol>
+        <p class="muted small">Para corrigir uma reunião já guardada: abra-a na lista «Reuniões» e carregue em «Editar».</p>
+      </details>
+    </div>
+
 
 
     <div class="charts">
@@ -157,6 +190,11 @@
         <label class="f" for="fData">Data da reunião<input type="date" id="fData"></label>
         <label class="f" for="fSemana">Semana n.º<input type="number" id="fSemana" min="1" max="53" inputmode="numeric"></label>
       </div>
+    </div>
+
+    <div class="panel" id="regTemasBox" hidden>
+      <div class="panel-head"><h2>Assuntos a abordar</h2><span class="sub">marque os que foram falados nesta reunião</span></div>
+      <div id="regTemas"></div>
     </div>
 
     <div class="panel">

@@ -297,8 +297,9 @@ export function aplicarIA(linha, j) {
 const COLS = COLUNAS.map((c) => c[0]);
 export function tsv(v, de, ate) {
   const a = COLS.indexOf(de), b = COLS.indexOf(ate);
-  // datas em aaaa-mm-dd: o Excel reconhece-as como data em qualquer idioma (dd/mm/aaaa num Excel em inglês fica trocado ou vira texto e dá #VALOR!)
-  const iso = (x) => { const m = String(x).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : x; };
+  // datas como n.º de série do Excel (dias desde 30/12/1899): é um número inteiro, por isso o Excel não o interpreta
+  // pelo idioma de quem cola (dd/mm/aaaa num Excel em inglês fica trocado ou vira texto e dá #VALOR!); a coluna mostra-o como data
+  const iso = (x) => { const m = String(x).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? String(Math.round((Date.UTC(+m[3], +m[2] - 1, +m[1]) - Date.UTC(1899, 11, 30)) / 864e5)) : x; };
   return COLS.slice(a, b + 1).map((c) => { const x = String(c === "B" ? v.C || "" : v[c] ?? "").replace(/[\t\r\n]+/g, " ").trim(); return DATAS.has(c) ? iso(x) : x; }).join("\t");
 }
 // campos obrigatórios em falta (como a coluna AI do mapa)

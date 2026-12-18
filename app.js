@@ -4,7 +4,7 @@ import { CONTACTOS_BASE } from "./contactos-base.js";
 import { MANUAL_BASE, AREAS_MANUAL, procedimentosRelevantes } from "./manual-base.js";
 import { lerValor, valorCompleto, fmtEuros, eurosPorExtenso } from "./extenso.js";
 import { lerMapa, lerAntigas, lerProprias, tipoMapa, indicadores, ESTADOS, ANO_INICIO, procurar, proximaFatura } from "./mapas-dados.js?v=3";
-import { lerRelatorio, montarLinha, promptIA, aplicarIA, tsv, emFalta, COLUNAS, CALCULADAS, DATAS, OBRIGATORIAS, LISTAS as RCL_LISTAS } from "./rcl.js?v=2";
+import { lerRelatorio, montarLinha, promptIA, aplicarIA, tsv, emFalta, COLUNAS, CALCULADAS, DATAS, OBRIGATORIAS, LISTAS as RCL_LISTAS } from "./rcl.js?v=3";
 import { lerFatura, candidatos, textoEdoc, avisos as avisosFatura, folhaPropria, juntarProprias, linkCelula, nomeProprio, lerAuto, candidatosEmp, textoAuto, textoAutoPontos } from "./faturas.js?v=3";
 const COL_EQUIPA = "kaizen_equipa";
 const COL_URGENTES = "kaizen_urgentes";

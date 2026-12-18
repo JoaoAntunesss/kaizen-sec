@@ -648,6 +648,14 @@
         <div id="fatRes" class="fat-res"></div>
       </details>
 
+      <details class="leg-sec" id="rclBox">
+        <summary>Reclamação → linha do mapa RCL</summary>
+        <p class="muted small">Arraste o Relatório Detalhado da Distribuição em PDF. A ferramenta preenche a linha do Mapa de Registo RCL com as regras do guia de preenchimento: os dados do relatório (números, datas, estados, etapas, maior espera) saem diretamente, e os que pedem leitura (tipologia, descrição, local, freguesia…) são propostos pela IA, só com valores das listas do mapa, e ficam assinalados para confirmar. Antes de ir para a IA, o texto perde o nome do reclamante, os contactos e os números de porta.</p>
+        <label class="fat-drop" id="rclDrop"><input type="file" id="rclFile" accept="application/pdf,.pdf" hidden><strong>Arraste aqui o relatório detalhado</strong><span class="muted small">ou clique para escolher o PDF</span></label>
+        <p class="status" id="rclStatus" aria-live="polite"></p>
+        <div id="rclRes" class="fat-res"></div>
+      </details>
+
       <details class="leg-sec" id="radioBox">
         <summary>Rádio Secretaria</summary>
         <p class="muted small radio-nota">Ouça rádio enquanto trabalha. Depois de escolher uma rádio, aparece um pequeno leitor no fundo do ecrã, em todas as secções, para pausar, mudar de rádio e ajustar o volume.</p>
@@ -855,6 +863,6 @@
 </section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@ import { CONTACTOS_BASE } from "./contactos-base.js";
 import { MANUAL_BASE, AREAS_MANUAL, procedimentosRelevantes } from "./manual-base.js";
 import { lerValor, valorCompleto, fmtEuros, eurosPorExtenso } from "./extenso.js";
 import { lerMapa, lerAntigas, lerProprias, tipoMapa, indicadores, ESTADOS, ANO_INICIO, procurar, proximaFatura } from "./mapas-dados.js?v=3";
+import { lerRelatorio, montarLinha, promptIA, aplicarIA, tsv, emFalta, COLUNAS, CALCULADAS, DATAS, OBRIGATORIAS, LISTAS as RCL_LISTAS } from "./rcl.js?v=1";
 import { lerFatura, candidatos, textoEdoc, avisos as avisosFatura, folhaPropria, juntarProprias, linkCelula, nomeProprio, lerAuto, candidatosEmp, textoAuto, textoAutoPontos } from "./faturas.js?v=3";
 const COL_EQUIPA = "kaizen_equipa";
 const COL_URGENTES = "kaizen_urgentes";
@@ -4192,4 +4193,95 @@ if ($("fatFile") && $("fatDrop")) {
   ["dragleave", "drop"].forEach((ev) => $("fatDrop").addEventListener(ev, (e) => { e.preventDefault(); $("fatDrop").classList.remove("over"); }));
   $("fatDrop").addEventListener("drop", (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => /pdf$/i.test(x.type) || /\.pdf$/i.test(x.name)); if (f) fatLer(f); });
   $("btnFerramentas")?.addEventListener("click", () => fatOuvirMapa());
+}
+
+/* ---------------- Ferramentas: relatório detalhado → linha do mapa RCL ---------------- */
+// O PDF é lido no browser. As colunas factuais saem por regras (rcl.js); as de leitura vêm da IA (Groq), sem dados pessoais.
+const rcl = { r: null, l: null, nome: "" };
+async function textoRelatorio(f) {
+  const lib = await carregarPdfjs();
+  const pdf = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+  let t = "";
+  // linhas reconstruídas pela posição na página (o relatório tem tabelas em colunas)
+  for (let p = 1; p <= Math.min(pdf.numPages, 40); p++) {
+    const tc = await (await pdf.getPage(p)).getTextContent();
+    const its = tc.items.filter((i) => i.str.trim()).map((i) => ({ s: i.str, x: i.transform[4], y: i.transform[5] })).sort((a, b) => b.y - a.y || a.x - b.x);
+    const L = []; for (const i of its) { const l = L[L.length - 1]; if (l && Math.abs(l.y - i.y) <= 3) l.it.push(i); else L.push({ y: i.y, it: [i] }); }
+    for (const l of L) t += l.it.sort((a, b) => a.x - b.x).map((i) => i.s).join("  ") + "\n";
+  }
+  return t;
+}
+async function rclLer(f) {
+  const st = $("rclStatus"); st.className = "status"; st.textContent = `A ler «${f.name}»…`; $("rclRes").innerHTML = "";
+  try {
+    const t = await textoRelatorio(f);
+    const r = lerRelatorio(t);
+    if (!r.id || !r.etapas.length) { st.textContent = "Este PDF não parece um Relatório Detalhado da Distribuição do eDoc (não encontrei o número nem as etapas)."; st.className = "status err"; return; }
+    rcl.r = r; rcl.nome = f.name; rcl.l = montarLinha(r, new Date(), iniciais(euNome()).replace("[iniciais]", "")); rcl.ia = "";
+    rclDesenhar();
+    await rclIA();
+  } catch (e) { console.warn(e); st.textContent = "Não consegui ler este PDF."; st.className = "status err"; }
+}
+async function rclIA() {
+  const st = $("rclStatus");
+  if (semChave()) { st.textContent = "A IA ainda não está configurada: preencha à mão os campos assinalados."; st.className = "status err"; return; }
+  st.className = "status"; st.textContent = "A IA está a ler as notas para propor a tipologia, a descrição e o local…";
+  try {
+    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + GROQ_API_KEY },
+      body: JSON.stringify({ model: await modeloTexto(), temperature: 0.1, response_format: { type: "json_object" }, messages: [{ role: "user", content: promptIA(rcl.r, rcl.l) }] }),
+    });
+    if (!r.ok) throw new Error("groq " + r.status);
+    const j = extrairJSON((await r.json()).choices?.[0]?.message?.content || "");
+    aplicarIA(rcl.l, j); rcl.ia = "ok";
+    st.textContent = "";
+  } catch (e) { console.warn(e); rcl.ia = "erro"; st.textContent = erroGroq(e, "reclamação").replace("em «Dados lidos da fatura»", "os campos assinalados"); st.className = "status err"; }
+  rclDesenhar();
+}
+function rclDesenhar() {
+  const { r, l } = rcl, v = l.v, o = l.origem, res = $("rclRes");
+  const falta = emFalta(v);
+  const mapa = (MAPAS || []).find((m) => /RCL/i.test(m.nome));
+  const nomes = Object.fromEntries(COLUNAS);
+  const lin = (c) => {
+    const val = v[c] ?? "", cls = !val && OBRIGATORIAS.has(c) ? "falta" : o[c] === "ia" ? "ia" : !val ? "" : "rel";
+    const lst = RCL_LISTAS[c];
+    const campo = lst ? `<select data-c="${c}"><option value=""></option>${lst.map((x) => `<option${x === val ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>`
+      : ["L", "AA", "AB", "AP"].includes(c) ? `<textarea data-c="${c}" rows="${c === "AA" ? 4 : 2}">${esc(val)}</textarea>`
+      : c === "Y" ? `<input value="${esc(val)}" readonly title="Igual à coluna C">`
+      : `<input data-c="${c}" value="${esc(val)}"${DATAS.has(c) ? ' placeholder="dd/mm/aaaa" inputmode="numeric"' : ""}>`;
+    return `<div class="rcl-l ${cls}"><span class="rcl-c">${c}</span><label>${esc(nomes[c])}${OBRIGATORIAS.has(c) ? " *" : ""}${campo}</label></div>`;
+  };
+  const bloco = (cols) => cols.filter((c) => !CALCULADAS.has(c)).map(lin).join("");
+  const C1 = COLUNAS.map((x) => x[0]).slice(0, 31), C2 = COLUNAS.map((x) => x[0]).slice(35);
+  res.innerHTML = `
+    <div class="fat-enviar"><strong>${esc(r.id)}</strong><span>${esc(r.estado)} · ${r.etapas.length} etapas${r.antecedentes.length ? ` · antecedentes ${esc(r.antecedentes.map((a) => a.codigo).join(", "))}` : ""}</span></div>
+    ${l.avisos.length || falta.length ? `<ul class="fat-avisos">${falta.length ? `<li>Em falta (obrigatórios): ${falta.map((c) => `${c} · ${esc(nomes[c])}`).join("; ")}.</li>` : ""}${l.avisos.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+    <div class="fat-acts">
+      <button class="btn" type="button" id="rclC1">Copiar A a AE</button>
+      <button class="btn" type="button" id="rclC2">Copiar AJ a AQ</button>
+      ${mapa ? `<a class="btn ghost" href="${esc(mapa.link)}" target="_blank" rel="noopener">Abrir o mapa</a>` : ""}
+      ${rcl.ia === "erro" ? `<button class="btn ghost" type="button" id="rclIA">Tentar outra vez a IA</button>` : ""}
+      <button class="btn ghost" type="button" id="rclOutro">Outro relatório</button>
+    </div>
+    <p class="muted small">Cole «A a AE» na coluna A da primeira linha vazia por baixo da tabela (a tabela estende-se e as colunas calculadas preenchem-se sozinhas). Depois cole «AJ a AQ» na coluna AJ da mesma linha.</p>
+    <div class="rcl-leg"><span class="rcl-k rel">Do relatório ou das regras do guia</span><span class="rcl-k ia">Proposto pela IA: confirme</span><span class="rcl-k falta">Obrigatório em falta</span></div>
+    <h4 class="rcl-h">Colunas A a AE</h4><div class="rcl-g">${bloco(C1)}</div>
+    <h4 class="rcl-h">Colunas AJ a AQ</h4><div class="rcl-g">${bloco(C2)}</div>`;
+  res.querySelectorAll("[data-c]").forEach((el) => el.addEventListener("change", () => {
+    const c = el.dataset.c; v[c] = el.value.trim(); o[c] = v[c] ? "rel" : "vazio";
+    if (c === "C") { v.B = v.Y = v.C; o.B = o.Y = o.C; }
+    rclDesenhar();
+  }));
+  const copiar = async (id, de, ate) => { const b = $(id); try { await navigator.clipboard.writeText(tsv(v, de, ate)); const t0 = b.textContent; b.textContent = "Copiado"; setTimeout(() => (b.textContent = t0), 1600); } catch { $("rclStatus").textContent = "O navegador não deixou copiar."; } };
+  $("rclC1").onclick = () => copiar("rclC1", "A", "AE");
+  $("rclC2").onclick = () => copiar("rclC2", "AJ", "AQ");
+  if ($("rclIA")) $("rclIA").onclick = () => rclIA();
+  $("rclOutro").onclick = () => { rcl.r = null; res.innerHTML = ""; $("rclStatus").textContent = ""; $("rclFile").click(); };
+}
+if ($("rclFile") && $("rclDrop")) {
+  $("rclFile").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) rclLer(f); });
+  ["dragenter", "dragover"].forEach((ev) => $("rclDrop").addEventListener(ev, (e) => { e.preventDefault(); $("rclDrop").classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => $("rclDrop").addEventListener(ev, (e) => { e.preventDefault(); $("rclDrop").classList.remove("over"); }));
+  $("rclDrop").addEventListener("drop", (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => /pdf$/i.test(x.type) || /\.pdf$/i.test(x.name)); if (f) rclLer(f); });
 }

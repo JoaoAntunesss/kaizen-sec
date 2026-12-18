@@ -77,6 +77,29 @@ function mostrar(v) {
   { const on = document.querySelector("#mainNav .nav-b.on"); if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" }); setTimeout(navSetas, 300); }
   if (v !== "vRegistar") pararCamera();
   window.scrollTo(0, 0);
+  if (v === "vPainel") tutorialTemas();
+}
+// Tutorial dos assuntos e do registo da reunião: aparece uma vez à chefia (Cristina Delca) quando abre as Reuniões Kaizen.
+// Fica marcado como visto na base de dados (pelo resumo do email), para não voltar a aparecer noutro aparelho.
+const COL_VISTOS = "kaizen_vistos";
+let tutTemasFeito = false;
+async function tutorialTemas() {
+  if (tutTemasFeito || !est.user || !fb || !est.assina || est.admin) return;
+  tutTemasFeito = true;
+  try {
+    const h = await hashEmailCurto(est.user.email);
+    const r = fb.D.ref(fb.db, `${COL_VISTOS}/${h}/tutorialTemas`);
+    if ((await fb.D.get(r)).val()) return;
+    const ajuda = document.querySelector(".temas-ajuda");
+    $("dlgTutTemasCorpo").innerHTML = ajuda ? [...ajuda.children].filter((e) => e.tagName !== "SUMMARY").map((e) => e.outerHTML).join("") : "";
+    const d = $("dlgTutTemas");
+    d.addEventListener("close", () => { fb.D.set(r, new Date().toISOString()).catch(() => {}); const p = document.querySelector(".temas-panel"); if (p && !$("vPainel").hidden) p.scrollIntoView({ behavior: "smooth", block: "start" }); }, { once: true });
+    if (!d.open) { d.showModal(); d.querySelector(".dlg-in").scrollTop = 0; }
+  } catch { tutTemasFeito = false; }
+}
+async function hashEmailCurto(e) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(e || "").trim().toLowerCase()));
+  return [...new Uint8Array(b)].slice(0, 12).map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
 /* ---------------- Instalar (PWA) ---------------- */

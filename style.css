@@ -1156,3 +1156,9 @@ html.neve-pa, html.neve-pa *{cursor:url("data:image/svg+xml,%3Csvg xmlns='http:/
 .temas-ajuda ol{padding-left:1.3rem;display:flex;flex-direction:column;gap:.3rem}
 .temas-feitos{padding-left:1.3rem;margin:.2rem 0 .9rem}
 @media (max-width:640px){.temas-add{flex-direction:column;align-items:stretch}}
+.dlg-tut{max-width:560px;max-height:88vh}
+.dlg-tut .dlg-in{overflow:auto}
+.dlg-tut h3{font-size:1rem;margin:.6rem 0 .2rem}
+.dlg-tut ol{padding-left:1.3rem;display:flex;flex-direction:column;gap:.3rem;margin:0}
+.dlg-acts{display:flex;justify-content:flex-end;position:sticky;bottom:0;background:var(--surface);padding-top:8px}
+#dlgTutTemasT:focus{outline:none}

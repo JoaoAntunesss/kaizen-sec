@@ -4,7 +4,7 @@ import { CONTACTOS_BASE } from "./contactos-base.js";
 import { MANUAL_BASE, AREAS_MANUAL, procedimentosRelevantes } from "./manual-base.js";
 import { lerValor, valorCompleto, fmtEuros, eurosPorExtenso } from "./extenso.js";
 import { lerMapa, lerAntigas, lerProprias, tipoMapa, indicadores, ESTADOS, ANO_INICIO, procurar, proximaFatura } from "./mapas-dados.js?v=3";
-import { lerRelatorio, montarLinha, promptIA, aplicarIA, tsv, emFalta, COLUNAS, CALCULADAS, DATAS, OBRIGATORIAS, LISTAS as RCL_LISTAS } from "./rcl.js?v=1";
+import { lerRelatorio, montarLinha, promptIA, aplicarIA, tsv, emFalta, COLUNAS, CALCULADAS, DATAS, OBRIGATORIAS, LISTAS as RCL_LISTAS } from "./rcl.js?v=2";
 import { lerFatura, candidatos, textoEdoc, avisos as avisosFatura, folhaPropria, juntarProprias, linkCelula, nomeProprio, lerAuto, candidatosEmp, textoAuto, textoAutoPontos } from "./faturas.js?v=3";
 const COL_EQUIPA = "kaizen_equipa";
 const COL_URGENTES = "kaizen_urgentes";
@@ -4222,20 +4222,51 @@ async function rclLer(f) {
     await rclIA();
   } catch (e) { console.warn(e); st.textContent = "Não consegui ler este PDF."; st.className = "status err"; }
 }
+// Tenta os modelos por ordem: cada modelo do Groq tem o seu limite por minuto e por dia (partilhado com o MESTRE),
+// por isso, se um estiver no limite ou desligado, passa ao seguinte. Num limite por minuto espera e tenta outra vez.
+const MODELOS_RCL = ["openai/gpt-oss-120b", "moonshotai/kimi-k2-instruct", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"];
+async function rclPedirIA(prompt, st) {
+  if (!modelosDisp) { try { await escolherModelo(); } catch {} }
+  const lista = MODELOS_RCL.filter((m) => !modelosDisp || !modelosDisp.size || modelosDisp.has(m));
+  let ultimo = "";
+  for (const modelo of lista.length ? lista : MODELOS_RCL) {
+    for (let tent = 0; tent < 2; tent++) {
+      const corpo = { model: modelo, temperature: 0.1, max_tokens: 1500, messages: [{ role: "user", content: prompt }] };
+      if (/gpt-oss/.test(modelo)) corpo.reasoning_effort = "low";
+      let r;
+      try { r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + GROQ_API_KEY }, body: JSON.stringify(corpo) }); }
+      catch (e) { ultimo = "sem ligação à Internet"; break; }
+      if (r.ok) {
+        const txt = (await r.json()).choices?.[0]?.message?.content || "";
+        try { return extrairJSON(txt); } catch { ultimo = `${modelo}: resposta sem JSON`; break; }
+      }
+      let d = ""; try { d = ((await r.json()).error || {}).message || ""; } catch {}
+      ultimo = `${modelo}: ${r.status} ${d.slice(0, 140)}`;
+      console.warn("IA RCL", ultimo);
+      if (r.status === 401 || r.status === 403) throw new Error("groq " + r.status);
+      // limite por minuto: espera o que o Groq pedir (até 20 s) e tenta uma vez mais com o mesmo modelo
+      const m = d.match(/try again in ([\d.]+)s/i);
+      if (r.status === 429 && tent === 0 && m && +m[1] <= 20) { st.textContent = `A IA está no limite de pedidos por minuto: a tentar outra vez dentro de ${Math.ceil(+m[1])} s…`; await new Promise((ok) => setTimeout(ok, (+m[1] + 0.5) * 1000)); continue; }
+      break; // limite diário, pedido grande demais ou modelo desligado: passa ao modelo seguinte
+    }
+  }
+  throw new Error(ultimo || "sem resposta");
+}
 async function rclIA() {
   const st = $("rclStatus");
   if (semChave()) { st.textContent = "A IA ainda não está configurada: preencha à mão os campos assinalados."; st.className = "status err"; return; }
   st.className = "status"; st.textContent = "A IA está a ler as notas para propor a tipologia, a descrição e o local…";
   try {
-    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + GROQ_API_KEY },
-      body: JSON.stringify({ model: await modeloTexto(), temperature: 0.1, response_format: { type: "json_object" }, messages: [{ role: "user", content: promptIA(rcl.r, rcl.l) }] }),
-    });
-    if (!r.ok) throw new Error("groq " + r.status);
-    const j = extrairJSON((await r.json()).choices?.[0]?.message?.content || "");
+    const j = await rclPedirIA(promptIA(rcl.r, rcl.l), st);
     aplicarIA(rcl.l, j); rcl.ia = "ok";
     st.textContent = "";
-  } catch (e) { console.warn(e); rcl.ia = "erro"; st.textContent = erroGroq(e, "reclamação").replace("em «Dados lidos da fatura»", "os campos assinalados"); st.className = "status err"; }
+  } catch (e) {
+    console.warn(e); rcl.ia = "erro"; st.className = "status err";
+    const m = String((e && e.message) || e);
+    st.textContent = /groq 40[13]/.test(m) ? "A chave da IA (Groq) não é válida ou foi desativada: é preciso pôr uma nova no GitHub (segredo GROQ_API_KEY)."
+      : /429/.test(m) && /per day|TPD|RPD/i.test(m) ? `A IA atingiu o limite diário de pedidos da plataforma (é partilhado com o MESTRE). Preencha à mão os campos assinalados ou tente amanhã. Detalhe: ${m}`
+      : `A IA não respondeu. Preencha à mão os campos assinalados ou carregue em «Tentar outra vez a IA». Detalhe: ${m}`;
+  }
   rclDesenhar();
 }
 function rclDesenhar() {

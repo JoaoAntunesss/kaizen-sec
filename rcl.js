@@ -226,10 +226,10 @@ export function resumoParaIA(r) {
     const s = servico(e) || (i === 0 || REGISTO.test(e.interveniente) ? "registo" : "outro serviço");
     L.push(`- etapa ${e.n} · ${s}${e.nome ? ` · ${e.nome}` : ""} · ${e.estado}${e.envio ? ` · enviada ${dt(e.envio)}` : ""}${e.notas ? `\n  notas: ${e.notas.replace(/\s+/g, " ")}` : ""}`);
   });
-  return anonimizar(L.join("\n"), r).slice(0, 9000);
+  return anonimizar(L.join("\n"), r).slice(0, 6000);
 }
 export function promptIA(r, linha) {
-  const L = LISTAS, ex = EXEMPLOS.map((x) => JSON.stringify(x)).join("\n");
+  const L = LISTAS, ex = EXEMPLOS.slice(0, 6).map((x) => JSON.stringify({ ...x, AA: String(x.AA || "").slice(0, 170) })).join("\n");
   return `És da Secretaria da Subunidade Orgânica de Conservação (Câmara Municipal de Matosinhos). Preenches o Mapa de Registo RCL a partir do relatório de uma distribuição do eDoc (reclamação, participação ou insistência de um munícipe). Escreve em português de Portugal, de forma objetiva.
 
 REGRAS
@@ -251,7 +251,7 @@ LISTAS
 C: ${L.C.join(" | ")}
 I: ${L.I.join(" | ")}
 J: ${L.J.join(" | ")}
-K (subtipologia; pares já usados no mapa): ${Object.entries(PARES).map(([j, ks]) => `${j} → ${ks.join(" / ")}`).join("; ")}. Outras subtipologias da lista: ${L.K.join(" | ")}
+K (subtipologia; pares já usados no mapa): ${Object.entries(PARES).map(([j, ks]) => `${j} → ${ks.join(" / ")}`).join("; ")}. Outras: ${L.K.filter((k) => !Object.values(PARES).flat().includes(k)).join(" | ")}
 N: ${L.N.join(" | ")}
 U: ${L.U.join(" | ")}
 Z: ${L.Z.join(" | ")}
@@ -297,7 +297,9 @@ export function aplicarIA(linha, j) {
 const COLS = COLUNAS.map((c) => c[0]);
 export function tsv(v, de, ate) {
   const a = COLS.indexOf(de), b = COLS.indexOf(ate);
-  return COLS.slice(a, b + 1).map((c) => String(c === "B" ? v.C || "" : v[c] ?? "").replace(/[\t\r\n]+/g, " ").trim()).join("\t");
+  // datas em aaaa-mm-dd: o Excel reconhece-as como data em qualquer idioma (dd/mm/aaaa num Excel em inglês fica trocado ou vira texto e dá #VALOR!)
+  const iso = (x) => { const m = String(x).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? `${m[3]}-${m[2]}-${m[1]}` : x; };
+  return COLS.slice(a, b + 1).map((c) => { const x = String(c === "B" ? v.C || "" : v[c] ?? "").replace(/[\t\r\n]+/g, " ").trim(); return DATAS.has(c) ? iso(x) : x; }).join("\t");
 }
 // campos obrigatórios em falta (como a coluna AI do mapa)
 export function emFalta(v) { return [...OBRIGATORIAS].filter((c) => !v[c] || v[c] === "Por confirmar" && c !== "C"); }

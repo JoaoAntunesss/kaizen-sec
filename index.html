@@ -26,6 +26,7 @@
   <div class="top-actions">
     <button class="btn small primary desk" id="btnNovaTop" type="button" hidden>Registar reunião</button>
     <span class="quem-sou" id="quemSou" hidden></span>
+    <button class="btn small ghost" id="btnOrg" type="button" hidden>Organizar</button>
     <button class="btn small ghost" id="btnFundo" type="button" hidden>Fundo</button>
     <button class="btn small ghost" id="btnNeve" type="button" aria-pressed="false" hidden>Modo Natal</button>
     <button class="btn small" id="btnInstalar" type="button" hidden>Instalar app</button>
@@ -816,6 +817,19 @@
       <button class="btn small primary" id="fundoEscolher" type="button">Escolher fotografia</button>
       <button class="btn small ghost danger" id="fundoRemover" type="button" hidden>Remover fundo</button>
       <button class="btn small ghost" id="fundoFechar" value="fechar">Agora não</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="dlgOrg" class="dlg-fundo" aria-labelledby="dlgOrgT">
+  <form method="dialog" class="dlg-in">
+    <h2 id="dlgOrgT">Organizar</h2>
+    <p class="muted">Arraste ou use as setas para mudar a ordem. O pino mostra a opção na barra «Fixados». Fica só na sua conta.</p>
+    <label class="f">O que quer organizar<select id="orgGrupo"></select></label>
+    <ol class="org-lista" id="orgLista"></ol>
+    <p class="vh" id="orgAviso" aria-live="polite"></p>
+    <div class="dlg-acts">
+      <button class="btn small ghost" id="orgRepor" type="button">Repor ordem original</button>
+      <button class="btn small primary" value="fechar">Concluído</button>
     </div>
   </form>
 </dialog>

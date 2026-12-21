@@ -71,6 +71,7 @@ function mostrar(v) {
   $("btnNovaTop").hidden = v !== "vPainel";
   $("btnSair").hidden = !est.user;
   $("btnFundo").hidden = !est.user;
+  $("btnOrg").hidden = !est.user;
   $("btnNeve").hidden = !est.user || !epocaNeve();
   $("mainNav").hidden = !est.user || v === "vLogin" || v === "vConfig";
   const sec = { vEquipa: "vPainel", vRelatorio: "vPainel", vReuniao: "vPainel", vRegistar: "vPainel", vImprimir: "vPainel", vMapaPainel: "vMapas" }[v] || v;
@@ -134,7 +135,7 @@ async function iniciarFirebase() {
   fb.A.onAuthStateChanged(fb.auth, async (u) => {
     est.user = null; est.assina = false; est.admin = false; est.conta = ""; mostrarQuemSou(); neveAplicar();
     $("btnMestreAbrir").hidden = true;
-    if (!u) { chatLimparUI(); fecharMestre(); aplicarFundo(""); carregarFixados(); mostrar("vLogin"); return; }
+    if (!u) { chatLimparUI(); fecharMestre(); aplicarFundo(""); carregarFixados(); carregarOrdem(); mostrar("vLogin"); return; }
     let c = null;
     try { c = u.email ? CONTAS[await hashEmail(u.email)] : null; } catch {}
     if (fb.auth.currentUser !== u) return;
@@ -155,7 +156,7 @@ async function iniciarFirebase() {
     setTimeout(tutorialTemas, 1500); // tutorial da chefia: aparece logo ao abrir a app
     if (est.urgentes) desenharUrgentes();
     desenharHist();
-    carregarFundo(); carregarFixados();
+    carregarFundo(); carregarFixados(); carregarOrdem();
     // limpeza: o leitor do Spotify foi retirado; apaga o login que tenha ficado guardado
     spLimpar();
   });
@@ -3046,6 +3047,105 @@ async function carregarFixados() {
   try { const v = JSON.parse((await fb.D.get(fb.D.ref(fb.db, `${COL_AVISOS}/${k}/fixados`))).val() || "null"); if (Array.isArray(v) && chaveFundo() === k) { fixados = v; fixDesenhar(); } } catch {}
 }
 fixPreparar();
+
+/* ---------------- Organizar: ordem das secções (por conta) ---------------- */
+// Cada pessoa escolhe a ordem do menu e das secções de cada página. Fica em kaizen_avisos/<nome>/ordem e em cache local.
+const ORD_KEY = "kz-ordem";
+const ORD_GRUPOS = []; // { id, nome, vista, itens: [{ id, nome, el, fix }], lugares }
+let ordem = {};
+const ordNome = (el) => { const c = el.cloneNode(true); c.querySelectorAll("span, button, svg").forEach((x) => x.remove()); return c.textContent.replace(/\s+/g, " ").trim(); };
+function ordGrupo(id, nome, vista, itens) {
+  // um marcador em cada lugar: assim só mudam de sítio estes blocos e o resto da página fica como está
+  const lugares = itens.map((i) => { const m = document.createComment("lugar"); i.el.before(m); return m; });
+  ORD_GRUPOS.push({ id, nome, vista, itens, lugares });
+}
+function ordPreparar() {
+  const q = (s) => [...document.querySelectorAll(s)];
+  const sec = (els) => els.map((el) => { const nome = ordNome(el.querySelector("summary")), id = el.id || fixSlug(nome); return { id, nome, el, fix: `f-${id}` }; });
+  ordGrupo("menu", "Menu principal", "", q("#mainNav .nav-b").map((el) => ({ id: el.dataset.v, nome: ordNome(el), el, fix: `s-${el.dataset.v}` })));
+  ordGrupo("diario", "Trabalho diário", "vDiario", sec(q("#vDiario details.urg-done, #vDiario details.urg-notif")));
+  const [of1, of2] = q("#vOficios > .panel");
+  ordGrupo("oficios", "Ofícios: ferramentas", "vOficios", sec([...of1.querySelectorAll(":scope > .leg-sec")]));
+  ordGrupo("legislacao", "Ofícios: legislação de apoio", "vOficios", sec([...of2.querySelectorAll(":scope > .leg-sec")]));
+  ordGrupo("painel", "Reuniões Kaizen: blocos", "vPainel", [["temas", "Assuntos para a próxima reunião", ".temas-panel"], ["graficos", "Gráficos", ".charts"], ["tarefas", "Tarefas e mapa de presenças", ".dash"]]
+    .map(([id, nome, s]) => ({ id, nome, el: document.querySelector(`#vPainel > ${s}`) })));
+  ordGrupo("graficos", "Reuniões Kaizen: gráficos", "vPainel", q("#vPainel > .charts > .panel").map((el) => { const nome = ordNome(el.querySelector("h2")); return { id: fixSlug(nome), nome, el }; }));
+  ordGrupo("reuniao", "Reunião: separadores", "vReuniao", q("#vReuniao .tab").map((el) => ({ id: el.dataset.tab, nome: ordNome(el), el })));
+  ordGrupo("ferramentas", "Ferramentas", "vFerramentas", sec(q("#vFerramentas .leg-sec")));
+  $("orgGrupo").innerHTML = ORD_GRUPOS.map((g) => `<option value="${g.id}">${esc(g.nome)}</option>`).join("");
+}
+// Ordem guardada; o que for novo na app entra no lugar de origem
+function ordItens(g) {
+  const ids = Array.isArray(ordem[g.id]) ? ordem[g.id] : [], l = ids.map((id) => g.itens.find((i) => i.id === id)).filter(Boolean);
+  g.itens.forEach((i, n) => { if (!l.includes(i)) l.splice(Math.min(n, l.length), 0, i); });
+  return l;
+}
+function ordAplicar(g) {
+  ordItens(g).forEach((i, n) => {
+    const m = g.lugares[n]; if (m.nextSibling === i.el) return;
+    // moveBefore não recarrega o que está dentro (a rádio continua a tocar)
+    if (m.parentNode.moveBefore) m.parentNode.moveBefore(i.el, m.nextSibling); else m.after(i.el);
+  });
+}
+function ordTudo() { ORD_GRUPOS.forEach(ordAplicar); navSetas(); }
+function ordGuardar() {
+  const k = chaveFundo(); if (!k) return;
+  try { localStorage.setItem(ORD_KEY, JSON.stringify({ k, ordem })); } catch {}
+  if (fb) fb.D.set(fb.D.ref(fb.db, `${COL_AVISOS}/${k}/ordem`), JSON.stringify(ordem)).catch(() => {});
+}
+async function carregarOrdem() {
+  const k = chaveFundo(); ordem = {};
+  try { const c = JSON.parse(localStorage.getItem(ORD_KEY) || "null"); if (c && c.k === k && c.ordem) ordem = c.ordem; } catch {}
+  ordTudo();
+  if (!k || !fb) return;
+  try { const v = JSON.parse((await fb.D.get(fb.D.ref(fb.db, `${COL_AVISOS}/${k}/ordem`))).val() || "null"); if (v && typeof v === "object" && chaveFundo() === k) { ordem = v; ordTudo(); } } catch {}
+}
+const orgG = () => ORD_GRUPOS.find((g) => g.id === $("orgGrupo").value);
+const SETA = (d) => `<svg class="fix-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${d < 0 ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"}"/></svg>`;
+function orgDesenhar() {
+  const g = orgG(), l = ordItens(g).filter((i) => !i.el.hidden);
+  $("orgLista").innerHTML = l.map((i, n) => {
+    const on = i.fix && fixados.includes(i.fix), pode = i.fix && fixAlvos.has(i.fix);
+    return `<li data-id="${esc(i.id)}"><span class="org-pega" title="Arrastar" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg></span><span class="org-n">${esc(i.nome)}</span>`
+      + (pode ? `<button type="button" class="fix-p${on ? " on" : ""}" data-a="pino" aria-pressed="${on}" title="${on ? "Desafixar" : "Fixar no topo"}" aria-label="${on ? "Desafixar" : "Fixar"} ${esc(i.nome)}">${PINO}</button>` : "")
+      + `<button type="button" class="fix-p" data-a="-1" ${n ? "" : "disabled"} aria-label="Subir ${esc(i.nome)}">${SETA(-1)}</button><button type="button" class="fix-p" data-a="1" ${n < l.length - 1 ? "" : "disabled"} aria-label="Descer ${esc(i.nome)}">${SETA(1)}</button></li>`;
+  }).join("");
+  $("orgRepor").disabled = !ordem[g.id];
+}
+function orgLer() { // guarda a ordem que está na lista; os escondidos ficam a seguir ao que tinham antes
+  const g = orgG(), vis = [...$("orgLista").children].map((x) => x.dataset.id), novo = [...vis];
+  ordItens(g).forEach((i, n, t) => { if (!vis.includes(i.id)) novo.splice(n ? novo.indexOf(t[n - 1].id) + 1 : 0, 0, i.id); });
+  ordem[g.id] = novo; ordAplicar(g); ordGuardar(); navSetas();
+}
+$("btnOrg").addEventListener("click", () => {
+  const v = VISTAS.find((x) => !$(x).hidden), g = ORD_GRUPOS.find((x) => x.vista === v);
+  $("orgGrupo").value = g ? g.id : "menu"; orgDesenhar(); $("dlgOrg").showModal();
+});
+$("orgGrupo").addEventListener("change", orgDesenhar);
+$("orgRepor").addEventListener("click", () => { const g = orgG(); delete ordem[g.id]; ordAplicar(g); ordGuardar(); orgDesenhar(); navSetas(); $("orgAviso").textContent = "Ordem original reposta"; });
+$("orgLista").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  const li = b.closest("li"), id = li.dataset.id, a = b.dataset.a;
+  if (a === "pino") fixAlternar(orgG().itens.find((i) => i.id === id).fix);
+  else { if (a === "-1") li.previousElementSibling.before(li); else li.nextElementSibling.after(li); orgLer(); }
+  orgDesenhar();
+  const n = [...$("orgLista").children].find((x) => x.dataset.id === id), alvo = n.querySelector(`[data-a="${a}"]`);
+  (alvo.disabled ? n.querySelector(`[data-a="${-a}"]`) : alvo).focus();
+  if (a !== "pino") $("orgAviso").textContent = `${n.querySelector(".org-n").textContent}: posição ${[...$("orgLista").children].indexOf(n) + 1}`;
+});
+// arrastar com o rato ou com o dedo
+$("orgLista").addEventListener("pointerdown", (e) => {
+  const p = e.target.closest(".org-pega"); if (!p) return;
+  e.preventDefault(); const li = p.closest("li"), l = $("orgLista"); li.classList.add("a-mover");
+  const mover = (ev) => {
+    const o = [...l.children].find((x) => { if (x === li) return false; const r = x.getBoundingClientRect(); return ev.clientY > r.top && ev.clientY < r.bottom; });
+    if (o) { const r = o.getBoundingClientRect(); if (ev.clientY < r.top + r.height / 2) o.before(li); else o.after(li); }
+    const c = l.getBoundingClientRect(); if (ev.clientY < c.top + 24) l.scrollTop -= 8; else if (ev.clientY > c.bottom - 24) l.scrollTop += 8;
+  };
+  const fim = () => { removeEventListener("pointermove", mover); removeEventListener("pointerup", fim); removeEventListener("pointercancel", fim); li.classList.remove("a-mover"); orgLer(); orgDesenhar(); };
+  addEventListener("pointermove", mover); addEventListener("pointerup", fim); addEventListener("pointercancel", fim);
+});
+ordPreparar();
 
 /* ---------------- Painéis dos mapas (Empreitadas / Fornecimentos) ---------------- */
 // Os dados só existem na base de dados: quem tem o Excel carrega uma cópia e o painel fica igual para todos.

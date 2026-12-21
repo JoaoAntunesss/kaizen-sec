@@ -134,7 +134,7 @@ async function iniciarFirebase() {
   fb.A.onAuthStateChanged(fb.auth, async (u) => {
     est.user = null; est.assina = false; est.admin = false; est.conta = ""; mostrarQuemSou(); neveAplicar();
     $("btnMestreAbrir").hidden = true;
-    if (!u) { chatLimparUI(); fecharMestre(); aplicarFundo(""); mostrar("vLogin"); return; }
+    if (!u) { chatLimparUI(); fecharMestre(); aplicarFundo(""); carregarFixados(); mostrar("vLogin"); return; }
     let c = null;
     try { c = u.email ? CONTAS[await hashEmail(u.email)] : null; } catch {}
     if (fb.auth.currentUser !== u) return;
@@ -155,7 +155,7 @@ async function iniciarFirebase() {
     setTimeout(tutorialTemas, 1500); // tutorial da chefia: aparece logo ao abrir a app
     if (est.urgentes) desenharUrgentes();
     desenharHist();
-    carregarFundo();
+    carregarFundo(); carregarFixados();
     // limpeza: o leitor do Spotify foi retirado; apaga o login que tenha ficado guardado
     spLimpar();
   });
@@ -2970,6 +2970,82 @@ $("fundoRemover").addEventListener("click", async () => {
 $("fundoManAbrir").addEventListener("click", () => { const d = $("dlgFundo"); if (d.dataset.manual === "1") { d.dataset.manual = ""; marcarManualVisto(); } if (d.classList.contains("so-manual")) d.close(); });
 $("dlgFundo").addEventListener("close", () => { if ($("dlgFundo").dataset.manual === "1") { $("dlgFundo").dataset.manual = ""; marcarManualVisto(); } });
 $("dlgFundo").addEventListener("close", () => { if ($("dlgFundo").dataset.pergunta === "1") { $("dlgFundo").dataset.pergunta = ""; guardarFundo({ recusado: true, em: new Date().toISOString() }).catch(() => {}); } });
+
+/* ---------------- Fixados (por conta) ---------------- */
+// Secções e ferramentas à escolha de cada pessoa, numa barra por baixo do menu, como o acesso rápido do Windows.
+// Ficam em kaizen_avisos/<nome>/fixados e em cache local, para aparecerem logo ao abrir.
+const PINO = '<svg class="fix-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>';
+const FIX_KEY = "kz-fixados";
+let fixados = [];
+const fixAlvos = new Map(); // id → { nome, abrir, pino, icone }
+const fixSlug = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+function fixPino(id, nome) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "fix-p"; b.dataset.fix = id; b.innerHTML = PINO; b.dataset.nome = nome;
+  b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); fixAlternar(id); });
+  return b;
+}
+function fixPreparar() {
+  for (const b of document.querySelectorAll("#mainNav .nav-b")) {
+    const c = b.cloneNode(true); c.querySelectorAll(".badge").forEach((x) => x.remove());
+    const id = `s-${b.dataset.v}`, nome = c.textContent.trim();
+    fixAlvos.set(id, { nome, abrir: () => b.click(), icone: b.querySelector(".nav-i").outerHTML });
+    b.title = "Clique com o botão direito para fixar ou desafixar";
+    b.addEventListener("contextmenu", (e) => { e.preventDefault(); fixAlternar(id); });
+  }
+  for (const d of document.querySelectorAll("#vFerramentas .leg-sec, #vOficios .leg-sec")) {
+    const s = d.querySelector("summary"), nome = s.textContent.trim(), v = d.closest(".view").id;
+    const id = `f-${d.id || fixSlug(nome)}`, seccao = document.querySelector(`#mainNav .nav-b[data-v="${v}"]`);
+    const pino = fixPino(id, nome); s.append(pino);
+    fixAlvos.set(id, { nome, pino, abrir: () => {
+      seccao.click(); d.open = true;
+      requestAnimationFrame(() => { const y = d.getBoundingClientRect().top + scrollY - document.querySelector(".cabeca").offsetHeight - 12; window.scrollTo({ top: Math.max(0, y) }); s.focus({ preventScroll: true }); });
+    } });
+  }
+}
+function fixDesenhar() {
+  const l = $("fixLista"), ids = fixados.filter((id) => fixAlvos.has(id));
+  $("fixWrap").hidden = !est.user || !ids.length;
+  l.innerHTML = "";
+  for (const id of ids) {
+    const a = fixAlvos.get(id), c = document.createElement("div");
+    c.className = "fix-c"; c.setAttribute("role", "listitem"); c.draggable = true; c.dataset.fix = id;
+    c.innerHTML = '<button type="button" class="fix-b"></button><button type="button" class="fix-x"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    const [b, x] = c.children;
+    b.innerHTML = a.icone || ""; b.append(a.nome); b.addEventListener("click", a.abrir);
+    x.setAttribute("aria-label", `Desafixar ${a.nome}`); x.title = "Desafixar"; x.addEventListener("click", () => fixAlternar(id));
+    c.addEventListener("dragstart", (e) => { c.classList.add("a-mover"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id); });
+    c.addEventListener("dragend", () => { c.classList.remove("a-mover"); fixados = [...l.children].map((n) => n.dataset.fix); fixGuardar(); });
+    l.append(c);
+  }
+  for (const [id, a] of fixAlvos) if (a.pino) {
+    const on = fixados.includes(id);
+    a.pino.classList.toggle("on", on); a.pino.setAttribute("aria-pressed", on);
+    a.pino.title = on ? "Desafixar" : "Fixar no topo"; a.pino.setAttribute("aria-label", `${on ? "Desafixar" : "Fixar"} ${a.nome}`);
+  }
+}
+$("fixLista").addEventListener("dragover", (e) => {
+  const m = document.querySelector(".fix-c.a-mover"); if (!m) return; e.preventDefault();
+  const o = e.target.closest(".fix-c"); if (!o || o === m) return;
+  const r = o.getBoundingClientRect(); o[e.clientX < r.left + r.width / 2 ? "before" : "after"](m);
+});
+function fixAlternar(id) {
+  fixados = fixados.includes(id) ? fixados.filter((x) => x !== id) : [...fixados, id];
+  fixDesenhar(); fixGuardar();
+}
+function fixGuardar() {
+  const k = chaveFundo(); if (!k) return;
+  try { localStorage.setItem(FIX_KEY, JSON.stringify({ k, ids: fixados })); } catch {}
+  if (fb) fb.D.set(fb.D.ref(fb.db, `${COL_AVISOS}/${k}/fixados`), JSON.stringify(fixados)).catch(() => {});
+}
+async function carregarFixados() {
+  const k = chaveFundo(); fixados = [];
+  try { const c = JSON.parse(localStorage.getItem(FIX_KEY) || "null"); if (c && c.k === k && Array.isArray(c.ids)) fixados = c.ids; } catch {}
+  fixDesenhar();
+  if (!k || !fb) return;
+  try { const v = JSON.parse((await fb.D.get(fb.D.ref(fb.db, `${COL_AVISOS}/${k}/fixados`))).val() || "null"); if (Array.isArray(v) && chaveFundo() === k) { fixados = v; fixDesenhar(); } } catch {}
+}
+fixPreparar();
 
 /* ---------------- Painéis dos mapas (Empreitadas / Fornecimentos) ---------------- */
 // Os dados só existem na base de dados: quem tem o Excel carrega uma cópia e o painel fica igual para todos.

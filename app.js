@@ -2901,6 +2901,7 @@ async function carregarFundo() {
     if (!v) abrirFundo(true, !viuManual); // ainda nunca respondeu: pergunta uma vez
     else if (!viuManual) abrirAvisoManual();
     avisoNatal(k);
+    guiaAviso(k);
   } catch {}
 }
 // Aviso do manual da plataforma: aparece uma vez por conta (junto com a pergunta do fundo, ou sozinho)
@@ -3146,6 +3147,101 @@ $("orgLista").addEventListener("pointerdown", (e) => {
   addEventListener("pointermove", mover); addEventListener("pointerup", fim); addEventListener("pointercancel", fim);
 });
 ordPreparar();
+
+/* ---------------- Tutorial: fixar e organizar ---------------- */
+// Aponta para cada botão, passo a passo. Aparece uma vez por conta e volta a ver-se em Organizar e no Manual.
+// Só mostra: o exemplo da barra «Fixados» não é guardado e no fim tudo volta ao que a pessoa tinha.
+const GUIA_KEY = "tutFixar1";
+const guia = { i: 0, passos: [], vista: "", ativo: false };
+const guiaToque = matchMedia("(hover: none)").matches;
+function guiaPassos() {
+  const sec = document.querySelector("#vFerramentas .leg-sec"), pino = sec.querySelector(".fix-p"), id = pino.dataset.fix;
+  const ferr = () => { $("btnFerramentas").click(); };
+  return [
+    { t: "Novidade: a plataforma à sua maneira", x: "Já pode fixar o que mais usa e escolher a ordem do menu e das secções. Cada pessoa tem a sua, sem mudar nada às colegas. São 5 passos rápidos." },
+    { antes: ferr, alvo: () => pino, t: "Fixar uma ferramenta", x: "Carregue no pino ao lado do nome. Nos Ofícios também há um pino em cada ferramenta e em cada tema da legislação." },
+    { antes: () => { ferr(); if (!fixados.length) { fixados = [id]; fixDesenhar(); } }, alvo: () => $("fixWrap"), t: "A barra «Fixados»", x: guiaToque
+      ? "O que fixar aparece aqui, por baixo do menu, sempre à mão. Toque no nome para abrir e no × para tirar."
+      : "O que fixar aparece aqui, por baixo do menu, sempre à mão. Clique no nome para abrir, arraste para mudar a ordem e use o × para tirar." },
+    { antes: ferr, alvo: () => $("btnOrg"), t: "Mudar a ordem", x: guiaToque
+      ? "O botão «Organizar» abre a lista da página onde está. É também aí que fixa as secções do menu."
+      : "O botão «Organizar» abre a lista da página onde está. Para fixar uma secção do menu, pode também clicar nela com o botão direito do rato." },
+    { antes: () => { ferr(); $("orgGrupo").value = "ferramentas"; orgDesenhar(); if (!$("dlgOrg").open) $("dlgOrg").showModal(); }, alvo: () => $("orgLista"), t: "Arrastar ou usar as setas", x: "Arraste pelos pontos, à esquerda, ou use as setas para subir e descer. O pino também está aqui. Fica guardado logo." },
+    { antes: () => { if (!$("dlgOrg").open) $("dlgOrg").showModal(); }, alvo: () => $("orgGrupo"), t: "Escolher o que organizar", x: "Aqui escolhe o menu principal ou as secções de outra página. Se se arrepender, «Repor ordem original» volta ao início. Pode rever este tutorial em «Organizar» ou no Manual." },
+  ];
+}
+function guiaColocar() {
+  if (!guia.ativo) return;
+  const p = guia.passos[guia.i], el = p.alvo && p.alvo(), f = $("guiaFoco"), c = $("guiaCx"), W = innerWidth, H = innerHeight;
+  c.style.left = c.style.top = "0px";
+  const cw = c.offsetWidth, ch = c.offsetHeight;
+  if (!el) { f.style.cssText = `left:${W / 2}px;top:${H / 2}px;width:0;height:0`; f.classList.add("sem"); c.style.left = `${(W - cw) / 2}px`; c.style.top = `${Math.max(12, (H - ch) / 2)}px`; return; }
+  f.classList.remove("sem");
+  const r = el.getBoundingClientRect(), m = 6, x = Math.max(4, r.left - m), y = Math.max(4, r.top - m), x2 = Math.min(W - 4, r.right + m), y2 = Math.min(H - 4, r.bottom + m);
+  f.style.cssText = `left:${x}px;top:${y}px;width:${x2 - x}px;height:${y2 - y}px`;
+  let top = y2 + 14, left = Math.min(Math.max(12, (x + x2) / 2 - cw / 2), W - cw - 12);
+  if (top + ch > H - 12) top = y - ch - 14;            // não cabe por baixo: por cima
+  if (top < 12) {                                       // nem por cima: ao lado ou no fundo do ecrã
+    if (x2 + 14 + cw < W - 12) { left = x2 + 14; top = Math.max(12, Math.min(y, H - ch - 12)); }
+    else if (x - 14 - cw > 12) { left = x - 14 - cw; top = Math.max(12, Math.min(y, H - ch - 12)); }
+    else top = H - ch - 12;
+  }
+  c.style.left = `${left}px`; c.style.top = `${top}px`;
+}
+function guiaIr(i) {
+  guia.i = i; const p = guia.passos[i], d = $("dlgGuia"), n = guia.passos.length;
+  if (d.open) d.close();
+  if ($("dlgOrg").open && i < 4) $("dlgOrg").close();
+  if (p.antes) p.antes();
+  $("guiaN").textContent = i ? `Passo ${i} de ${n - 1}` : ""; $("guiaN").hidden = !i;
+  $("guiaT").textContent = p.t; $("guiaX").textContent = p.x;
+  $("guiaAnt").hidden = !i; $("guiaSair").hidden = i === n - 1;
+  $("guiaSair").textContent = i ? "Saltar" : "Agora não"; $("guiaSeg").textContent = i === 0 ? "Começar" : i === n - 1 ? "Concluir" : "Seguinte";
+  const el = p.alvo && p.alvo();
+  if (el && !el.closest("dialog, .cabeca")) { const y = el.getBoundingClientRect().top + scrollY - innerHeight / 3; window.scrollTo({ top: Math.max(0, y), behavior: "instant" }); }
+  d.showModal(); guiaColocar(); $("guiaT").focus({ preventScroll: true });
+  requestAnimationFrame(guiaColocar); setTimeout(guiaColocar, 350);
+}
+function guiaAbrir() {
+  if (guia.ativo) return;
+  if ($("dlgOrg").open) $("dlgOrg").close();
+  guia.vista = VISTAS.find((v) => !$(v).hidden) || ""; guia.y = scrollY; guia.passos = guiaPassos(); guia.ativo = true;
+  guiaIr(0);
+}
+function guiaFim() {
+  if (!guia.ativo) return;
+  const andou = guia.i > 0; guia.ativo = false;
+  if ($("dlgGuia").open) $("dlgGuia").close();
+  if ($("dlgOrg").open) $("dlgOrg").close();
+  if (andou) {
+    carregarFixados(); // tira o exemplo e repõe os da pessoa
+    const b = document.querySelector(`#mainNav .nav-b[data-v="${guia.vista}"]`); if (b && guia.vista !== "vFerramentas") b.click();
+    window.scrollTo({ top: guia.y, behavior: "instant" });
+  }
+  const k = chaveFundo(); if (k && fb) fb.D.set(fb.D.ref(fb.db, `${COL_AVISOS}/${k}/${GUIA_KEY}`), new Date().toISOString()).catch(() => {});
+}
+$("guiaSeg").addEventListener("click", () => { if (guia.i < guia.passos.length - 1) guiaIr(guia.i + 1); else guiaFim(); });
+$("guiaAnt").addEventListener("click", () => guiaIr(guia.i - 1));
+$("guiaSair").addEventListener("click", guiaFim);
+$("dlgGuia").addEventListener("cancel", (e) => { e.preventDefault(); guiaFim(); });
+$("dlgGuia").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight" && guia.i < guia.passos.length - 1) { e.preventDefault(); guiaIr(guia.i + 1); }
+  else if (e.key === "ArrowLeft" && guia.i) { e.preventDefault(); guiaIr(guia.i - 1); }
+});
+addEventListener("resize", guiaColocar);
+$("orgGuia").addEventListener("click", guiaAbrir);
+$("manGuia").addEventListener("click", guiaAbrir);
+// Uma vez por conta, ao abrir a app, depois de fechados os outros avisos; nunca a meio de uma reunião ou de um registo
+async function guiaAviso(k) {
+  try { if ((await fb.D.get(fb.D.ref(fb.db, `${COL_AVISOS}/${k}/${GUIA_KEY}`))).val()) return; } catch { return; }
+  const ate = Date.now() + 3 * 60000;
+  const t = setInterval(() => {
+    if (chaveFundo() !== k || Date.now() > ate || guia.ativo) { clearInterval(t); return; }
+    const v = VISTAS.find((x) => !$(x).hidden);
+    if (document.querySelector("dialog[open]") || !document.querySelector(`#mainNav .nav-b[data-v="${v}"]`) || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+    clearInterval(t); guiaAbrir();
+  }, 2500);
+}
 
 /* ---------------- Painéis dos mapas (Empreitadas / Fornecimentos) ---------------- */
 // Os dados só existem na base de dados: quem tem o Excel carrega uma cópia e o painel fica igual para todos.
